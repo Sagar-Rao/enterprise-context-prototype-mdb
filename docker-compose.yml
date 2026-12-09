@@ -1,0 +1,42 @@
+# MongoDB Atlas Local: a single-node replica set with Atlas Search + Vector Search (mongot) on your laptop.
+# Change streams, $graphLookup, $vectorSearch and $search all work exactly as on Atlas.
+#
+#   docker compose up -d            -> MongoDB + the web app:  open http://localhost:8000   (first start ~1-2 min)
+#   docker compose up -d mongodb    -> MongoDB only (then run `python app.py` on your machine)
+#   docker compose logs -f app      -> app logs
+# Optional embedding / LLM endpoints go in a file named .env next to this file (see .env.example).
+# PROTOTYPE: ports are bound to 127.0.0.1 only, because the app has no authentication. See PROTOTYPE-NOTICE.md.
+services:
+  mongodb:
+    image: mongodb/mongodb-atlas-local:latest
+    hostname: mongodb
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - data:/data/db
+      - config:/data/configdb
+  app:
+    image: python:3.12-slim
+    working_dir: /app
+    volumes:
+      - .:/app
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      MONGODB_URI: "mongodb://mongodb:27017/?directConnection=true"
+      POC_DB: enterprise_context
+      POC_TENANT: piramal
+      HOST: 0.0.0.0                    # inside the container only; published on 127.0.0.1 above
+      EMBED_API_KEY: ${EMBED_API_KEY:-}
+      EMBED_BASE_URL: ${EMBED_BASE_URL:-}
+      EMBED_MODEL: ${EMBED_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+    command: sh -c "pip install -q --disable-pip-version-check --root-user-action=ignore -r requirements.txt && python -u app.py"
+    depends_on:
+      mongodb:
+        condition: service_healthy     # the image's built-in healthcheck waits for mongod AND mongot (search)
+volumes:
+  data:
+  config:

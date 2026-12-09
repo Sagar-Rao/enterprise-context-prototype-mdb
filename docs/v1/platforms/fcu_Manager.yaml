@@ -1,0 +1,310 @@
+module:
+  name: FCU Manager
+  aliases: [fcu manager, manager, review stage, manager tray, manager review, fcu review]
+  platform: [FCU]
+  description: >
+    The FCU Manager is the final human role in the FCU workflow, operating at the
+    Review Stage inside LVS (fcu-web / fcu-dashboard). Manager's tray is populated
+    by cases that require approval after Agency report submission. Which cases land
+    in the Manager's queue depends on product: for Mortgages and UBL only Suspect
+    Fraud cases require manager review; for PL and UCL, Suspect Fraud, Negative,
+    and Refer cases all require review. FCU is completed only after the Manager
+    submits the case from the Review Stage. Manager can also return cases to
+    Agency with remarks, re-initiate cases to Sampler, and has full case visibility
+    including PII, Leo triggers, AI triggers, dedupe, LVS, and document download.
+  provenance:
+    source: >
+      MOM: FCU Function Workflow – SC-CC-LVS (Kishore Jamsutkar, 29-05-2026 +
+      30-05-2026 follow-up email); context-store/platforms/fcu.yaml;
+      qa/fcu-dashboard-service-automation testdata (GetFcuDashboardCaseDetails.yml,
+      GetFcuCaseDetails.yml, GetFcuDocumentsDetails.yml, UpdateFcuDashboard.yml,
+      UpdateFcuCaseEntry.yml, ReturnCaseAfterApproved.yml, ReInitiateCase.yml,
+      SubmitCaseCaseController.yml, downloadFCUReport.yml, GetHistoryByLeadId.yml,
+      updateHistory.yml, GetManagerRemark.yml, GetFcuMis.yml, SendMis.yml direct reads)
+    verifiedAt: "2026-09-24"
+    confidence: OBSERVED
+
+
+subModules:
+
+  - name: Manager Queue & Case Routing
+    aliases: [manager queue, manager tray, case routing to manager, review queue]
+    parentModule: FCU Manager
+    platform: [FCU]
+    provenance:
+      source: "MOM FCU Function Workflow 29-05-2026 & 30-05-2026"
+      verifiedAt: "2026-09-24"
+      confidence: OBSERVED
+    journeys:
+      - name: Cases routed to Manager after Agency submission
+        steps:
+          - order: 1
+            description: >
+              After Agency submits FCU report, cases route to Manager's tray based
+              on product and overall status:
+              - Mortgages & UBL: ONLY "Suspect Fraud" cases → Manager tray.
+                Negative, Refer, and Positive flow without manager review.
+              - PL & UCL: "Suspect Fraud", "Negative", AND "Refer" → Manager tray.
+                Positive flows without manager review.
+              Cases for internal verification (as per existing flow) are also
+              assigned to FCU Manager.
+            provenance: {confidence: OBSERVED}
+
+    conditions:
+      - name: Screened-only re-initiation shortcut
+        description: >
+          When Sampler submits only corrections (no new document sampled, all
+          Screened), the case goes directly to Manager's tray — bypassing Agency
+          entirely. Manager reviews corrections directly.
+
+
+  - name: Case Review & Final Submission
+    aliases: [manager review, case approval, final submission, submit case manager]
+    parentModule: FCU Manager
+    platform: [FCU]
+    provenance:
+      source: >
+        MOM FCU Function Workflow 29-05-2026 & 30-05-2026;
+        qa/fcu-dashboard-service-automation: SubmitCaseCaseController.yml,
+        UpdateFcuDashboard.yml, UpdateFcuCaseEntry.yml
+      verifiedAt: "2026-09-24"
+      confidence: OBSERVED
+    journeys:
+      - name: Manager reviews and submits case
+        steps:
+          - order: 1
+            description: >
+              Manager views full case details: case info, Leo triggers, AI triggers,
+              dedupe details, LVS data, and all documents. Manager can download
+              documents for review.
+            actions:
+              - name: View FCU case details
+                apiHint:
+                  method: GET
+                  path: "/api/v1/fcu-dashboard/lead/{leadId}/fcu-case-details (inferred)"
+                provenance: {confidence: OBSERVED}
+              - name: Download documents
+                apiHint:
+                  method: GET
+                  path: "/api/v1/fcu-dashboard/lead/{leadId}/documents/download (inferred)"
+                provenance: {confidence: OBSERVED}
+
+          - order: 2
+            description: >
+              Manager submits final case decision. FCU is considered complete after
+              Manager submission. Completion status flows back to CC.
+            actions:
+              - name: Submit case (final FCU completion)
+                startingPoint:
+                  repoHint: fcu-web -> fcu-dashboard-service
+                  reference: "SubmitCaseCaseController event"
+                apiHint:
+                  method: POST
+                  path: "/api/v1/fcu-dashboard/lead/{leadId}/submit (inferred — CaseController)"
+                provenance: {confidence: OBSERVED}
+                notes: >
+                  History entry created with Manager comments on submission.
+                  GetHistoryByLeadId tracks all user actions for audit.
+
+
+  - name: Return Case to Agency
+    aliases: [return case, return to agency, agency return, case return]
+    parentModule: FCU Manager
+    platform: [FCU]
+    provenance:
+      source: >
+        MOM FCU Function Workflow 30-05-2026;
+        qa/fcu-dashboard-service-automation: ReturnCaseAfterApproved.yml
+      verifiedAt: "2026-09-24"
+      confidence: OBSERVED
+    journeys:
+      - name: Manager returns case to Agency
+        steps:
+          - order: 1
+            description: >
+              Manager can return a case to Agency with remarks for corrections or
+              rectification of status/remarks. Agency can then correct records and
+              change status per Manager's remarks.
+            actions:
+              - name: Return case to agency with remarks
+                startingPoint:
+                  repoHint: fcu-web -> fcu-dashboard-service
+                  reference: "ReturnCaseAfterApproved event"
+                apiHint:
+                  method: POST
+                  path: "/api/v1/fcu-dashboard/lead/{leadId}/return (inferred)"
+                provenance: {confidence: OBSERVED}
+
+    conditions:
+      - name: Return eligibility
+        description: >
+          Return is applicable only for FCU completed or under-review records.
+          Return applies only to Sampled FCU records (not Screened-only cases).
+          Only the FCU Manager can return a case — Sampler and Agency cannot.
+
+
+  - name: Re-initiation to Sampler
+    aliases: [reinitiate, re-initiate, manual reinitiation, reinitiation to sampler, manager reinitiation]
+    parentModule: FCU Manager
+    platform: [FCU]
+    provenance:
+      source: >
+        MOM FCU Function Workflow 29-05-2026 & 30-05-2026;
+        qa/fcu-dashboard-service-automation: ReInitiateCase.yml
+      verifiedAt: "2026-09-24"
+      confidence: OBSERVED
+    journeys:
+      - name: Manager re-initiates case to Sampler
+        steps:
+          - order: 1
+            description: >
+              FCU Manager can manually re-initiate a completed FCU case back to
+              Sampler with remarks — for corrections or sampling of screened
+              records. This is the manager's path for manual re-initiation.
+              Per current functionality before final sanction.
+            actions:
+              - name: Re-initiate case to sampler with remarks
+                startingPoint:
+                  repoHint: fcu-web -> fcu-dashboard-service
+                  reference: "ReInitiateCase event"
+                apiHint:
+                  method: POST
+                  path: "/api/v1/fcu-dashboard/lead/{leadId}/reinitiate (inferred)"
+                provenance: {confidence: OBSERVED}
+
+    conditions:
+      - name: Manual re-initiation scope
+        description: >
+          FCU Manager manual re-initiation is applicable only for FCU completed records.
+          Separate from auto re-initiation (triggered by new FCU-relevant document upload).
+          Credit Manager also has manual re-initiation rights for soft sanction cases in PL.
+          System must also allow manual FCU initiation by Credit Manager in case of Soft Sanction.
+
+      - name: Auto re-initiation (system, not Manager action)
+        description: >
+          Auto re-initiation triggers when a new FCU-relevant document is uploaded.
+          Only new app form version or new document uploads of FCU importance trigger this.
+          Documents not relevant to FCU must NOT trigger re-initiation.
+          New app form version generated only when demographic or case-level details change.
+
+
+  - name: MIS & Reporting
+    aliases: [mis, fcu mis, manager mis, mis report, fcu report download]
+    parentModule: FCU Manager
+    platform: [FCU]
+    provenance:
+      source: >
+        qa/fcu-dashboard-service-automation: GetFcuMis.yml, GetFcuMisDownload.yml,
+        SendMis.yml, downloadFCUReport.yml
+      verifiedAt: "2026-09-24"
+      confidence: OBSERVED
+    journeys:
+      - name: Manager accesses MIS and FCU reports
+        steps:
+          - order: 1
+            description: >
+              Manager views MIS report, downloads it, and can trigger email send
+              of MIS. FCU report (PDF) also downloadable.
+            actions:
+              - name: Get MIS
+                apiHint: {method: GET, path: "/api/v1/fcu-dashboard/mis (inferred)"}
+                provenance: {confidence: OBSERVED}
+              - name: Download MIS
+                apiHint: {method: GET, path: "/api/v1/fcu-dashboard/mis/download (inferred)"}
+                provenance: {confidence: OBSERVED}
+              - name: Send MIS via email
+                apiHint: {method: POST, path: "/api/v1/fcu-dashboard/mis/send (inferred — SendMis event)"}
+                provenance: {confidence: OBSERVED}
+              - name: Download FCU Report (PDF)
+                apiHint: {method: GET, path: "/api/v1/fcu-dashboard/lead/{leadId}/report/download (inferred — downloadFCUReport event)"}
+                provenance: {confidence: OBSERVED}
+
+
+visibilityRules:
+  manager:
+    canSee:
+      - Full case details (PII: applicant name, DOB, PAN, Aadhaar, employment, address)
+      - All documents (not restricted to sampled subset)
+      - Leo triggers (all)
+      - AI triggers / AI Sampling recommendations
+      - Dedupe details
+      - LVS case information
+      - Manager remarks (GetManagerRemark)
+      - Case history with all user actions and comments (GetHistoryByLeadId)
+    canDo:
+      - Submit case (final FCU completion)
+      - Return case to Agency with remarks
+      - Re-initiate case to Sampler with remarks
+      - Download documents and FCU reports
+      - View and download MIS
+      - Send MIS via email
+      - Update FCU dashboard and case entry (UpdateFcuDashboard, UpdateFcuCaseEntry)
+      - Update FCU Sampler case entry (UpdateFcuSamplerCaseEntry)
+      - View application form
+    notes: >
+      All user actions with comments are captured in history (updateHistory API)
+      for audit. GetHistoryByLeadId surfaces complete audit trail.
+
+
+fcuCompletionGate:
+  description: >
+    FCU is considered COMPLETE only after FCU Manager submits the case from
+    the Review Stage. For Screened-only cases (no sampling), completion happens
+    at Sampler submission — no Manager review required.
+  products:
+    - product: "Mortgages & UBL"
+      managerReviewTriggers: [Suspect Fraud]
+      noManagerReview: [Negative, Refer, Positive]
+    - product: "PL & UCL"
+      managerReviewTriggers: [Suspect Fraud, Negative, Refer]
+      noManagerReview: [Positive]
+
+
+integrationHops:
+  - from: fcu-web (Manager)
+    to: fcu-dashboard-service
+    trigger: "All manager actions: view, submit, return, re-initiate, MIS"
+    transport: Sync API
+    provenance: {confidence: OBSERVED}
+    notes: "API base path: /api/v1/fcu-dashboard/ (confirmed from fcu.yaml)"
+
+  - from: fcu-dashboard-service
+    to: credit-central
+    trigger: "FCU completion after Manager submission — FCU status flows to CC"
+    transport: UNKNOWN
+    provenance: {confidence: OBSERVED}
+
+  - from: fcu-dashboard-service
+    to: fcu-sampler-service
+    trigger: "Manager re-initiates case — case returns to Sampler tray"
+    transport: UNKNOWN
+    provenance: {confidence: OBSERVED}
+
+  - from: crx-credit-decision-service (CDS)
+    to: fcu-service
+    trigger: "FcuInitiationStep publishes DocumentVerificationPayload to SFDC_CREATE_FCU Kafka; fcu-service FCUKafkaConsumer receives, validates/deduplicates, calls LoanGuard sync, publishes FCU_DOCUMENT_VERIFICATION_RESPONSE"
+    transport: Kafka
+    provenance:
+      source: "FCU System Overview Confluence (Z4Hpsg); FCU Kafka Architecture design (3146973272)"
+      verifiedAt: "2026-09-25"
+      confidence: OBSERVED
+    notes: >
+      CDS listener for FCU_DOCUMENT_VERIFICATION_RESPONSE is DISABLED in production
+      (document.verification.event.listener.enabled=false).
+      FCU complete statuses: POSITIVE, WAIVED, NEGATIVE, REFER_TO_CREDIT, SUSPECTED_FRAUD.
+      Kafka ordering bug (INC-FCU-2026-0915): CC publishes events without leadId as Kafka key
+      → concurrent processing → FCUSamplerCaseEntry caseStatus corruption.
+      Fix (4 pillars): P1 CC adds leadId as partition key; P2 remove CompletableFuture.runAsync + DLT;
+      P3 Redisson RLock per leadId; P4 @Version on FCUSamplerCaseEntry + idempotency guard.
+
+  - from: Credit Central (CCOS)
+    to: fcu-dashboard-service
+    trigger: "CREDIT_CENTRAL_CREATE_FCUSAMPLER Kafka → fcu-dashboard-service creates FCUSamplerCaseEntry; CREDIT_CENTRAL_UPDATES Kafka → case state updates"
+    transport: Kafka
+    provenance:
+      source: "FCU System Overview Confluence (Z4Hpsg); FCU Kafka Architecture design (3146973272)"
+      verifiedAt: "2026-09-25"
+      confidence: OBSERVED
+    notes: >
+      CREDIT_CENTRAL_CREATE_FCU topic currently NOT IN USE.
+      New collection needed: fcu_kafka_dlt_audit for DLT audit of failed Kafka events.

@@ -1,0 +1,44 @@
+# SIMULATED for PoC
+name: Ops Central
+aliases: [ops central, ops-central, disbursement platform]
+valueChainPosition: Last platform. Disburses sanctioned loans.
+description: >
+  Ops Central (OC) checks pre-disbursement conditions and disburses. For secured products
+  (Mortgages, SCUBL, MSME, and Gold Loan once live), disbursement is blocked until the
+  FCU status is complete.
+services:
+  - name: oc-disbursement-service
+    repo: github.piramalfinance.com/ops/oc-disbursement-service
+    role: Disbursement checks and payout
+    language: Java
+subModules:
+  - name: Disbursement Gate
+    aliases: [disbursement gate, pre-disbursement check]
+    parentModule: Ops Central
+    platform: [Ops Central]
+    provenance: {source: "SIMULATED", verifiedAt: "2026-10-01", confidence: OBSERVED}
+    journeys:
+      - name: Pre-disbursement FCU check
+        steps:
+          - order: 1
+            description: >
+              Before payout, oc-disbursement-service reads the case FCU status from CC. Secured products
+              need one of: POSITIVE, WAIVED, NEGATIVE, REFER_TO_CREDIT, SUSPECTED_FRAUD (FCU complete).
+              SUSPECTED_FRAUD and NEGATIVE also need a Credit Manager override.
+            actions:
+              - name: Check FCU completion
+                startingPoint: {repoHint: "oc-disbursement-service -> ccos-service", reference: "FcuGateValidator"}
+                apiHint: {method: GET, path: "/api/v1/oc/case/{leadId}/fcu-gate"}
+                provenance: {confidence: OBSERVED}
+        conditions:
+          - name: Unsecured products are not gated
+            description: >
+              PL, UCL and UBL can disburse before FCU completes (post-disbursement FCU), as
+              allowed by the risk policy.
+integrationHops:
+  - from: credit-central
+    to: oc-disbursement-service
+    trigger: "Case released for disbursement"
+    transport: Sync API
+    provenance: {confidence: OBSERVED}
+provenance: {source: "SIMULATED for PoC", verifiedAt: "2026-10-01", confidence: OBSERVED}

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enterprise Context · prototype</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="leaf"></span>Enterprise Context <small>on MongoDB Atlas</small></div>
+  <nav id="nav">
+    <a href="#/" data-r="">Overview</a>
+    <a href="#/library" data-r="library">Library <span id="pendingBadge" class="badge warn hidden"></span></a>
+    <a href="#/explore" data-r="explore">Explore</a>
+    <a href="#/impact" data-r="impact">Impact</a>
+    <a href="#/changes" data-r="changes">Changes <span id="liveDot" class="dot" title="live change feed"></span></a>
+    <a href="#/quality" data-r="quality">Quality</a>
+    <a href="#/ask" data-r="ask">Ask</a>
+  </nav>
+  <div class="asof" title="Time travel: Explore, Impact and Quality show the graph as it was on this date">
+    <label>As of <input type="date" id="asOf"></label>
+    <button class="ghost sm" id="asOfClear" title="back to now">now</button>
+  </div>
+</header>
+<div class="protobar" role="note"><b>Prototype</b> for evaluation only. Not production ready: no authentication, no TLS, sample data. See PROTOTYPE-NOTICE.md.</div>
+<div id="modeBar" class="modebar"></div>
+<main id="view"><div class="loading">Loading…</div></main>
+<div id="toast" class="toast hidden"></div>
+<script src="/app.js"></script>
+</body>
+</html>

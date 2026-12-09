@@ -1,0 +1,5 @@
+workspace/
+.offline_db.pkl
+__pycache__/
+.venv/
+.env

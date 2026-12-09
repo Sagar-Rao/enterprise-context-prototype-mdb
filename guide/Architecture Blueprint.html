@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enterprise Context Build Blueprint</title>
+<style>
+:root{
+  --artifact-background:#ffffff;
+  --artifact-background-light:#f5f6f8;
+  --artifact-border-light:#e4e6eb;
+  --artifact-border-dark:#c9cdd6;
+  --artifact-text-primary:#161c2d;
+  --artifact-text-secondary:#5b6272;
+  --artifact-accent:#c9462f;
+  --artifact-accent-text:#ffffff;
+  --artifact-atlas:#1f7a57;
+  --artifact-dim:#a9aeb9;
+}
+html[data-theme='dark']{
+  --artifact-background:#0d1018;
+  --artifact-background-light:#151925;
+  --artifact-border-light:#252a38;
+  --artifact-border-dark:#363c4d;
+  --artifact-text-primary:#eceef3;
+  --artifact-text-secondary:#9ba2b2;
+  --artifact-accent:#ff7d62;
+  --artifact-accent-text:#160b08;
+  --artifact-atlas:#4cc38a;
+  --artifact-dim:#5b6272;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--artifact-background);color:var(--artifact-text-primary);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55;letter-spacing:-.005em}
+main{width:min(100% - 40px,1100px);margin:0 auto;padding:52px 0 64px}
+.mono,.eyebrow,.label,th{font-family:"SF Mono","IBM Plex Mono","Cascadia Code",Consolas,monospace;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--artifact-text-secondary);font-weight:500}
+h1,h2,h3{margin:0;font-weight:400;letter-spacing:-.02em;color:var(--artifact-text-primary)}
+h1{font-size:clamp(2.3rem,5.4vw,3.9rem);font-weight:300;line-height:1.04;max-width:900px;margin:14px 0 18px}
+h1 em{font-style:normal;color:var(--artifact-accent)}
+h2{font-size:clamp(1.6rem,3.2vw,2.3rem);line-height:1.1;margin:8px 0 10px}
+h3{font-size:1.06rem;font-weight:600;letter-spacing:-.01em}
+p{margin:0}
+.proto{font-size:14px;color:var(--artifact-text-primary);background:color-mix(in srgb,var(--artifact-accent) 8%,var(--artifact-background));border:1px solid color-mix(in srgb,var(--artifact-accent) 35%,var(--artifact-background));border-radius:6px;padding:8px 12px;margin:0 0 16px;max-width:760px}
+.proto b{font-weight:600}
+.lede{font-size:18px;color:var(--artifact-text-secondary);max-width:760px}
+section{padding:56px 0 0}
+.sec-head{display:flex;justify-content:space-between;gap:24px;align-items:flex-end;flex-wrap:wrap;margin-bottom:22px}
+.sec-head p{color:var(--artifact-text-secondary);max-width:640px}
+.rule{height:1px;background:var(--artifact-border-light);margin:38px 0 0}
+
+/* hero figures */
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin-top:34px;border-top:1px solid var(--artifact-border-light)}
+.fig{padding:18px 18px 4px 0}
+.fig+.fig{padding-left:18px;border-left:1px solid var(--artifact-border-light)}
+.fig b{display:block;font-weight:300;font-size:clamp(2rem,4vw,2.9rem);line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:var(--artifact-text-primary)}
+.fig span{display:block;margin-top:8px;font-size:14px;color:var(--artifact-text-secondary)}
+
+/* controls */
+.controls{display:flex;flex-wrap:wrap;gap:18px 30px;margin:0 0 16px}
+.ctl{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ctl .label{margin-right:6px}
+.seg{appearance:none;border:1px solid var(--artifact-border-light);background:var(--artifact-background);color:var(--artifact-text-primary);font:inherit;font-size:13px;font-weight:500;padding:7px 12px;border-radius:6px;cursor:pointer;transition:border-color .15s,background-color .15s,color .15s}
+.seg:hover{border-color:var(--artifact-text-secondary)}
+.seg[aria-pressed="true"]{background:var(--artifact-text-primary);color:var(--artifact-background);border-color:var(--artifact-text-primary)}
+.seg.trace[aria-pressed="true"]{background:var(--artifact-accent);color:var(--artifact-accent-text);border-color:var(--artifact-accent)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--artifact-text-secondary);margin:0 0 14px}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.k-you{background:var(--artifact-accent)}.k-atlas{background:var(--artifact-atlas)}.k-kit{background:var(--artifact-text-secondary)}
+
+/* diagram */
+.arch{display:grid;grid-template-columns:1fr 1.05fr 1.35fr 1.05fr 1fr;gap:10px;align-items:stretch}
+.lane{display:flex;flex-direction:column;gap:8px;position:relative;padding:12px 10px 10px;border-radius:10px;border:1px solid var(--artifact-border-light);background:var(--artifact-background);color:var(--artifact-text-primary)}
+.lane.atlas{border:1.5px solid var(--artifact-atlas);background:color-mix(in srgb,var(--artifact-atlas) 6%,var(--artifact-background))}
+.lane-h{display:flex;justify-content:space-between;align-items:baseline;gap:6px;margin:0 2px 2px}
+.lane-h .mono{font-size:11px}
+.lane-h .n{font-size:11px;color:var(--artifact-text-secondary);font-family:"SF Mono",Consolas,monospace}
+.lane.atlas .lane-h .mono{color:var(--artifact-atlas)}
+.sub{font-family:"SF Mono",Consolas,monospace;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--artifact-text-secondary);margin:6px 2px 0}
+.node{appearance:none;text-align:left;font:inherit;width:100%;position:relative;border:1px solid var(--artifact-border-light);background:var(--artifact-background);color:var(--artifact-text-primary);border-radius:7px;padding:8px 10px 8px 12px;cursor:pointer;transition:opacity .2s,border-color .15s,background-color .15s,transform .15s}
+.node::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:0 2px 2px 0;background:var(--owner)}
+.node[data-owner="you"]{--owner:var(--artifact-accent)}
+.node[data-owner="atlas"]{--owner:var(--artifact-atlas)}
+.node[data-owner="kit"]{--owner:var(--artifact-text-secondary)}
+.node:hover{border-color:var(--artifact-border-dark)}
+.node .t{display:block;font-size:13.5px;font-weight:600;line-height:1.25}
+.node .s{display:block;font-size:12px;color:var(--artifact-text-secondary);line-height:1.35;margin-top:3px}
+.node.sel{border-color:var(--artifact-text-primary);box-shadow:0 0 0 1px var(--artifact-text-primary)}
+.node.off{opacity:.38}
+.node.off .s{font-style:italic}
+.node.ontrace{border-color:var(--artifact-accent);background:color-mix(in srgb,var(--artifact-accent) 9%,var(--artifact-background))}
+.arch.tracing .node:not(.ontrace){opacity:.3}
+.badge{position:absolute;top:-8px;right:-6px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;font-size:11px;font-weight:700;line-height:20px;text-align:center;background:var(--artifact-accent);color:var(--artifact-accent-text);font-family:"SF Mono",Consolas,monospace}
+.flowbar{display:grid;grid-template-columns:1fr 1.05fr 1.35fr 1.05fr 1fr;gap:10px;margin:6px 0 0}
+.flowbar div{text-align:center;font-size:12px;color:var(--artifact-text-secondary);font-family:"SF Mono",Consolas,monospace;letter-spacing:.04em}
+.gov{display:grid;grid-template-columns:auto 1fr 1fr 1fr;gap:10px;align-items:stretch;margin-top:10px;padding:10px;border:1px dashed var(--artifact-border-dark);border-radius:10px}
+.gov .mono{display:flex;align-items:center;font-size:11px;padding:0 6px}
+
+/* trace + detail */
+.panel{display:grid;grid-template-columns:1fr 1fr;gap:0;margin-top:18px;border-top:1px solid var(--artifact-border-light)}
+.steps,.detail{padding:20px 0 0}
+.detail{padding-left:28px;border-left:1px solid var(--artifact-border-light)}
+.steps{padding-right:28px}
+.steps ol{margin:10px 0 0;padding:0;list-style:none;counter-reset:s}
+.steps li{display:grid;grid-template-columns:26px 1fr;gap:8px;padding:7px 0;border-bottom:1px solid var(--artifact-border-light);font-size:14px}
+.steps li::before{counter-increment:s;content:counter(s);width:22px;height:22px;border-radius:50%;font-size:11px;font-weight:700;line-height:22px;text-align:center;background:var(--artifact-accent);color:var(--artifact-accent-text);font-family:"SF Mono",Consolas,monospace}
+.steps li b{font-weight:600}
+.steps .hint{font-size:14px;color:var(--artifact-text-secondary);margin-top:10px}
+.detail h3{font-size:1.35rem;font-weight:400;letter-spacing:-.02em;margin:8px 0 6px}
+.detail .what{color:var(--artifact-text-secondary);font-size:15px}
+.kv{display:grid;grid-template-columns:130px 1fr;gap:8px 14px;margin-top:14px;font-size:14px}
+.kv dt{font-family:"SF Mono",Consolas,monospace;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--artifact-text-secondary);padding-top:2px}
+.kv dd{margin:0}
+.tag{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;margin-right:6px;border:1px solid var(--artifact-border-light);color:var(--artifact-text-primary);background:var(--artifact-background)}
+.tag.you{border-color:var(--artifact-accent);color:var(--artifact-accent)}
+.tag.atlas{border-color:var(--artifact-atlas);color:var(--artifact-atlas)}
+
+/* principles */
+.rules{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border-top:1px solid var(--artifact-border-light)}
+.rules>div{padding:18px 18px 0 0}
+.rules>div+div{padding-left:18px;border-left:1px solid var(--artifact-border-light)}
+.rules .num{font-family:"SF Mono",Consolas,monospace;font-size:12px;color:var(--artifact-accent)}
+.rules h3{margin:8px 0 6px}
+.rules p{font-size:14px;color:var(--artifact-text-secondary)}
+pre.edge{margin:22px 0 0;padding:16px 18px;border-radius:8px;border:1px solid var(--artifact-border-light);background:var(--artifact-background-light);color:var(--artifact-text-primary);font-family:"SF Mono",Consolas,monospace;font-size:12.5px;line-height:1.55;overflow:auto}
+pre.edge .c{color:var(--artifact-text-secondary)}
+pre.edge .h{color:var(--artifact-accent)}
+
+/* phases */
+.phases{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border-top:2px solid var(--artifact-text-primary)}
+.phase{padding:18px 20px 0 0}
+.phase+.phase{padding-left:20px;border-left:1px solid var(--artifact-border-light)}
+.phase .when{font-family:"SF Mono",Consolas,monospace;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--artifact-text-secondary)}
+.phase.now .when{color:var(--artifact-atlas)}
+.phase h3{font-size:1.3rem;font-weight:400;margin:6px 0 8px;letter-spacing:-.02em}
+.phase p.goal{font-size:14.5px;color:var(--artifact-text-secondary);margin-bottom:12px}
+.phase ul{margin:0;padding-left:18px;font-size:14px}
+.phase li{margin:4px 0}
+.phase .exit{margin-top:14px;padding-top:10px;border-top:1px solid var(--artifact-border-light);font-size:13.5px}
+.phase .exit b{font-family:"SF Mono",Consolas,monospace;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--artifact-text-secondary);font-weight:500;display:block;margin-bottom:4px}
+
+/* table */
+.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th{text-align:left;padding:10px 12px 10px 0;border-bottom:1px solid var(--artifact-border-dark);font-size:11px}
+.tbl td{padding:11px 12px 11px 0;border-bottom:1px solid var(--artifact-border-light);vertical-align:top}
+.tbl td:first-child{font-weight:600;white-space:nowrap}
+.tbl .r{color:var(--artifact-atlas);font-weight:600}
+.tbl .b{color:var(--artifact-accent);font-weight:600}
+.tbl-wrap{overflow-x:auto}
+
+/* help + decisions */
+.help{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 28px}
+.help div{padding-top:12px;border-top:1px solid var(--artifact-border-light)}
+.help h3{margin-bottom:4px}
+.help p{font-size:14px;color:var(--artifact-text-secondary)}
+.dec{display:grid;grid-template-columns:28px 1.1fr 1.4fr;gap:6px 16px;padding:14px 0;border-bottom:1px solid var(--artifact-border-light);font-size:14.5px}
+.dec .i{font-family:"SF Mono",Consolas,monospace;font-size:12px;color:var(--artifact-accent);padding-top:2px}
+.dec .q{font-weight:600}
+.dec .a{color:var(--artifact-text-secondary)}
+.dec .a strong{color:var(--artifact-text-primary);font-weight:600}
+.next{margin-top:48px;padding:26px 28px;border-radius:10px;border:1px solid var(--artifact-border-dark);background:var(--artifact-background);color:var(--artifact-text-primary);display:grid;grid-template-columns:1.2fr 1fr;gap:24px;align-items:center}
+.next h2{font-size:1.7rem;margin:6px 0 0}
+.next ol{margin:0;padding-left:20px;font-size:14.5px}
+.next li{margin:5px 0}
+
+@media screen and (max-width:980px){
+  .arch,.flowbar{grid-template-columns:1fr 1fr}
+  .lane.atlas{grid-column:1/-1}
+  .flowbar{display:none}
+  .gov{grid-template-columns:1fr}
+  .panel{grid-template-columns:1fr}
+  .detail{padding-left:0;border-left:0}
+  .rules,.figs{grid-template-columns:1fr 1fr}
+  .rules>div:nth-child(3),.figs .fig:nth-child(3){border-left:0;padding-left:0}
+  .phases,.help{grid-template-columns:1fr}
+  .phase+.phase{padding-left:0;border-left:0;border-top:1px solid var(--artifact-border-light);margin-top:16px}
+  .next{grid-template-columns:1fr}
+}
+@media screen and (max-width:560px){
+  .arch{grid-template-columns:1fr}
+  .rules,.figs{grid-template-columns:1fr}
+  .rules>div+div,.figs .fig+.fig{border-left:0;padding-left:0}
+  .dec{grid-template-columns:24px 1fr}
+  .dec .a{grid-column:2}
+  .kv{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+@media print{
+  @page{size:auto}
+  body{margin:0;padding:.4in .5in;background:#fff;color:#161c2d;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  main{width:100%!important;max-width:100%!important;padding:0}
+  section{break-inside:auto;padding-top:28px}
+  .lane,.phase,.dec,.rules>div,.help div,.next,pre.edge,.panel{break-inside:avoid}
+  .controls,button.seg{display:none!important}
+  .node{opacity:1!important}
+  .arch.tracing .node{opacity:1!important}
+  .arch,.flowbar{grid-template-columns:1fr 1.05fr 1.35fr 1.05fr 1fr!important}
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+</style>
+<style>@page { size: auto !important; }</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="eyebrow">Piramal Finance · Enterprise Context · Build blueprint</div>
+  <h1>Business context in minutes, <em>not 1–2 days</em>, from one Atlas cluster.</h1>
+  <p class="proto"><b>Prototype notice.</b> The prototype described here is for evaluation only and is not production ready. The pilot and production phases are a proposed path, to be scoped together.</p>
+  <p class="lede">This is the architecture the prototype already proves on FCU documents, laid out the way your team would build it: what each part does, what you can reuse from the prototype, what you build, and how MongoDB helps at each step.</p>
+  <div class="figs">
+    <div class="fig"><b>1</b><span>Atlas cluster for documents, graph and search</span></div>
+    <div class="fig"><b>3–4</b><span>hops of impact analysis with <code class="mono" style="text-transform:none;letter-spacing:0">$graphLookup</code></span></div>
+    <div class="fig"><b>70–80%</b><span>less effort: your target for product and journey research</span></div>
+    <div class="fig"><b>&lt;100 GB</b><span>read-heavy, with bi-weekly or monthly updates</span></div>
+  </div>
+</header>
+
+<section id="architecture">
+  <div class="sec-head">
+    <div>
+      <div class="eyebrow">01 · Target architecture</div>
+      <h2>Five layers, one database.</h2>
+    </div>
+    <p>Pick a phase to see how each part changes from the prototype to production. Trace a request to follow it through the system, or click any box to see what it does and who builds it.</p>
+  </div>
+
+  <div class="controls">
+    <div class="ctl" role="group" aria-label="Phase">
+      <span class="label">Phase</span>
+      <button type="button" class="seg" data-phase="0">Prototype (today)</button>
+      <button type="button" class="seg" data-phase="1">Pilot</button>
+      <button type="button" class="seg" data-phase="2">Production</button>
+    </div>
+    <div class="ctl" role="group" aria-label="Trace a request">
+      <span class="label">Trace</span>
+      <button type="button" class="seg trace" data-trace="change">A document changes</button>
+      <button type="button" class="seg trace" data-trace="impact">An impact question</button>
+      <button type="button" class="seg trace" data-trace="agent">An agent asks via MCP</button>
+    </div>
+  </div>
+  <div class="legend">
+    <span><i class="k-you"></i>Piramal builds or configures</span>
+    <span><i class="k-atlas"></i>MongoDB Atlas, managed</span>
+    <span><i class="k-kit"></i>Your systems, used as they are</span>
+  </div>
+
+  <div class="arch" id="arch"></div>
+  <div class="flowbar" aria-hidden="true"><div>sources →</div><div>extract & link →</div><div>store & query</div><div>← serve</div><div>← use</div></div>
+  <div class="gov" id="gov"></div>
+
+  <div class="panel">
+    <div class="steps" id="steps"></div>
+    <div class="detail" id="detail"></div>
+  </div>
+</section>
+
+<section id="rules">
+  <div class="sec-head">
+    <div>
+      <div class="eyebrow">02 · Design rules</div>
+      <h2>Four rules that make the answers trustworthy.</h2>
+    </div>
+    <p>Keep these four from the prototype. They are what separates an auditable context layer from a chatbot over documents.</p>
+  </div>
+  <div class="rules">
+    <div><span class="num">01</span><h3>A closed ontology</h3><p>A fixed list of entity types (product, module, service, topic, status, decision…) and relationships. New types are added on purpose, which keeps every query predictable.</p></div>
+    <div><span class="num">02</span><h3>Evidence on every link</h3><p>Each relationship lists every document that states it, with the version and the exact sentence. Conflicts and "who says so?" come straight from this.</p></div>
+    <div><span class="num">03</span><h3>Close, never delete</h3><p>When no document states a link any more, it gets an end date. That gives you history, audit and "what did we believe on 1 Nov?" without keeping copies.</p></div>
+    <div><span class="num">04</span><h3>Mentions don't cascade</h3><p>A passing mention means "re-read this", not "this breaks". Only structural links and business rules chain through impact analysis, so 3–4 hop answers stay small and explainable.</p></div>
+  </div>
+<pre class="edge"><span class="c">// one document in the edges collection: a business rule and who states it</span>
+{ src: <span class="h">"product:ucl"</span>, rel: <span class="h">"MANAGER_REVIEW_ON"</span>, dst: <span class="h">"status:refer"</span>, kind: "CLAIM",
+  impFrom: "status:refer", impTo: "product:ucl",          <span class="c">// direction used by $graphLookup for impact</span>
+  evidence: [ { sourceId: "platforms/fcu_Manager.yaml", sourceVersion: 1, confidence: "OBSERVED",
+                quote: "PL & UCL: managerReviewTriggers [Suspect Fraud, Negative, Refer]" } ],
+  retiredEvidence: [ { sourceId: "enterprise/product_catalogue.md", retiredAt: ISODate("2026-11-20") } ],
+  validFrom: ISODate("2026-10-20"), validTo: null }      <span class="c">// open while at least one source states it</span></pre>
+</section>
+
+<section id="phases">
+  <div class="sec-head">
+    <div>
+      <div class="eyebrow">03 · Build path</div>
+      <h2>From prototype to production in three steps.</h2>
+    </div>
+    <p>Every phase ends with something users can try, measured against criteria we agree before it starts.</p>
+  </div>
+  <div class="phases">
+    <div class="phase now">
+      <div class="when">Done · runs on a laptop</div>
+      <h3>Prototype</h3>
+      <p class="goal">Show that one Atlas database can hold the documents, the graph and the search, and keep them correct as documents change.</p>
+      <ul>
+        <li>4 of your FCU specs plus 16 sample documents</li>
+        <li>Impact, conflicts, gaps, stale-document alerts, time travel</li>
+        <li>An edit in the browser updates the graph on the next ingest</li>
+        <li>Rule-based extraction: the same result every run</li>
+      </ul>
+      <div class="exit"><b>Shows</b>Questions answered with references, and a new document updating the model correctly.</div>
+    </div>
+    <div class="phase">
+      <div class="when">Next · about 4–6 weeks (indicative)</div>
+      <h3>Pilot on FCU</h3>
+      <p class="goal">The same system on your real FCU documents, used by a small group of PMs and engineers.</p>
+      <ul>
+        <li>Ontology and glossary workshop, with a named glossary owner</li>
+        <li>Connectors for GitHub and Confluence, run on demand</li>
+        <li>Atlas project on AWS, private endpoint to your network, read-only access for apps</li>
+        <li>MCP server so one Piramal Mind agent can query it</li>
+        <li>LLM extraction trial on meeting notes and PRDs, reviewed by SMEs</li>
+        <li>10–20 real PM questions as a scored test set</li>
+      </ul>
+      <div class="exit"><b>Exit criteria</b>Test questions answered correctly with references (target agreed up front). A changed document alerts its owner. Time saved measured on 2–3 real research tasks.</div>
+    </div>
+    <div class="phase">
+      <div class="when">Then · sized after the pilot</div>
+      <h3>Production</h3>
+      <p class="goal">Enterprise context for every product team and agent, refreshed on each release.</p>
+      <ul>
+        <li>All sources: GitHub, Confluence, Google Docs, Jira, Teams and email</li>
+        <li>Ingest in CI/CD on each release; alerts to Teams or Jira</li>
+        <li>SSO and source-level permissions on every query</li>
+        <li>In-region embeddings when semantic search is needed</li>
+        <li>Scale test on your Atlas tier with your real graph shape</li>
+        <li>Optional: bring code context into the same cluster</li>
+      </ul>
+      <div class="exit"><b>Exit criteria</b>The 70–80% effort target met on agreed use cases, within agreed latency and with sign-off from your security team.</div>
+    </div>
+  </div>
+</section>
+
+<section id="reuse">
+  <div class="sec-head">
+    <div>
+      <div class="eyebrow">04 · Reuse vs. build</div>
+      <h2>You don't start from zero.</h2>
+    </div>
+    <p>The prototype is plain Python and MQL with no proprietary framework. Your team can take what fits and replace the rest.</p>
+  </div>
+  <div class="tbl-wrap">
+  <table class="tbl">
+    <thead><tr><th>Part</th><th>From the prototype</th><th>What your team changes</th></tr></thead>
+    <tbody>
+      <tr><td>Data model and indexes</td><td><span class="r">Reuse as is</span>: entities, edges with evidence, chunks, versions, change log</td><td>Add your entity types after the ontology workshop</td></tr>
+      <tr><td>Queries</td><td><span class="r">Reuse as is</span>: impact, conflicts, gaps, drift, time travel, context pack (plain MQL)</td><td>Tune hop limits and filters to your questions</td></tr>
+      <tr><td>Versioned ingest</td><td><span class="r">Reuse</span>: hash skip, evidence diff, close-not-delete, stale alerts</td><td>Run it from CI instead of a button</td></tr>
+      <tr><td>Extraction</td><td><span class="r">Reuse</span> the YAML, Markdown and JSON parsers</td><td><span class="b">Build</span> the LLM step for prose, plus SME review</td></tr>
+      <tr><td>Sources</td><td>Reads a folder of files</td><td><span class="b">Build</span> connectors for GitHub, Confluence, Google Docs and Teams</td></tr>
+      <tr><td>Access</td><td>JSON API and demo web app</td><td><span class="b">Build</span> the MCP server, SSO and permissions; keep or restyle the UI</td></tr>
+      <tr><td>Testing</td><td><span class="r">Reuse</span> the self-test, the end-to-end test and the scale test</td><td><span class="b">Add</span> a scored set of real questions</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="help">
+  <div class="sec-head">
+    <div>
+      <div class="eyebrow">05 · How MongoDB helps</div>
+      <h2>We build it with you, not for you.</h2>
+    </div>
+    <p>Your team owns the system from day one. We bring the patterns, review the design and help with the hard parts.</p>
+  </div>
+  <div class="help">
+    <div><h3>Code handover</h3><p>A walk-through of the prototype code: data model, ingest, queries and tests, so your engineers can extend it.</p></div>
+    <div><h3>Ontology workshop</h3><p>Run jointly with your architects and domain owners to agree the entity types, relationships and glossary.</p></div>
+    <div><h3>Pair-build sessions</h3><p>Working sessions on the connectors, the LLM extraction prompt and the MCP tools.</p></div>
+    <div><h3>Architecture and sizing review</h3><p>Cluster tier, indexes, network setup and security review before go-live.</p></div>
+    <div><h3>Scale and performance test</h3><p>Impact queries tested on your Atlas tier, using your real graph shape and hop counts.</p></div>
+    <div><h3>Search and retrieval tuning</h3><p>Atlas Search, Vector Search and hybrid ranking tuned against your test questions.</p></div>
+  </div>
+</section>
+
+<section id="decisions">
+  <div class="sec-head">
+    <div>
+      <div class="eyebrow">06 · Decisions to make together</div>
+      <h2>Six choices that shape the pilot.</h2>
+    </div>
+    <p>Each one has a recommended starting point. Most can change later without a rebuild.</p>
+  </div>
+  <div>
+    <div class="dec"><span class="i">01</span><span class="q">Which service and sources first?</span><span class="a"><strong>FCU, from GitHub specs and Confluence.</strong> It's what the prototype already models, and both sources are structured enough to give accurate links from the start.</span></div>
+    <div class="dec"><span class="i">02</span><span class="q">What is stored in MongoDB, and what is fetched live?</span><span class="a"><strong>Store specs, PRDs and decisions; fetch fast-changing items like Jira tickets live through MCP.</strong> This keeps the graph stable and the tickets current.</span></div>
+    <div class="dec"><span class="i">03</span><span class="q">Embeddings now or later?</span><span class="a"><strong>Later.</strong> The graph plus Atlas Search keyword retrieval needs no external model. When semantic search is needed, add Voyage AI through a dedicated in-region deployment (AWS Marketplace).</span></div>
+    <div class="dec"><span class="i">04</span><span class="q">Which LLM for extraction and answers?</span><span class="a"><strong>A model your security team has approved, hosted in India.</strong> The design accepts any OpenAI-compatible endpoint, and nothing depends on one vendor.</span></div>
+    <div class="dec"><span class="i">05</span><span class="q">Where does it run?</span><span class="a"><strong>A dedicated Atlas project on AWS, in the same region as the agents that call it.</strong> Workload: read-heavy, under 100 GB. Size the tier after the pilot's scale test.</span></div>
+    <div class="dec"><span class="i">06</span><span class="q">How do we measure success?</span><span class="a"><strong>A scored set of 10–20 real PM questions, plus measured time on 2–3 research tasks against today's 1–2 days.</strong> We agree both before the pilot starts.</span></div>
+  </div>
+
+  <div class="next">
+    <div>
+      <div class="eyebrow">Proposed next step</div>
+      <h2>Kick off the FCU pilot.</h2>
+    </div>
+    <ol>
+      <li>Share 2–3 linked FCU documents and 10–20 real questions.</li>
+      <li>Hold the ontology and glossary workshop (1–2 sessions).</li>
+      <li>Agree the success criteria and the pilot users.</li>
+      <li>Hand over the code and set up the pilot Atlas project on AWS.</li>
+    </ol>
+  </div>
+</section>
+
+</main>
+
+<script>
+(function(){
+var PH=["Prototype","Pilot","Production"];
+var N={
+ gh:{lane:0,owner:"kit",t:"GitHub",p:["4 FCU specs (YAML) + sample code map","FCU repositories","All service repositories"],
+   what:"Service specs (YAML/Markdown), API definitions and configuration. This is the most structured source and gives the most reliable links.",
+   kit:"Reads the 4 real FCU specs and a sample code map from a folder.",build:"A connector that pulls specs, OpenAPI files and configs from your repositories, plus a code map generated from the repos.",mdb:"No changes needed in your repositories."},
+ conf:{lane:0,owner:"kit",t:"Confluence and Google Docs",p:["Sample PRDs, catalogue, strategy","FCU spaces and PRDs","All product spaces"],
+   what:"PRDs, product catalogues, operating rules and strategy documents, where most business rules are written down.",
+   kit:"Sample documents marked as simulated.",build:"A connector for the chosen spaces and folders that tracks page versions.",mdb:"No changes needed in your systems."},
+ teams:{lane:0,owner:"kit",t:"Meeting notes, Teams, email",p:["Sample meeting notes","Selected meeting notes","Teams and email exports"],
+   what:"Decisions and changes that never reach a spec. Short, written in prose and often the most up to date.",
+   kit:"Sample meeting notes; decisions are linked when they name a known entity.",build:"Export or connector, plus the LLM extraction step (prose has no structure to parse).",mdb:"Pattern guidance for prompts constrained to the ontology."},
+ jira:{lane:0,owner:"kit",t:"Jira",p:[null,"Fetched live via MCP","Fetched live via MCP"],
+   what:"Fast-changing work items. Usually better fetched live than copied into the graph.",
+   kit:"Not in the prototype.",build:"Allow the agent's MCP toolset to call Jira alongside the context layer.",mdb:"Design guidance on what to store and what to fetch live."},
+ code:{lane:0,owner:"kit",t:"Code-context graph",p:[null,null,"Optional: bring into the same cluster"],
+   what:"Your existing code-context graph serves coding agents today. Once business context is live, the two can be joined in one cluster.",
+   kit:"Not in scope.",build:"Optional later step, decided after production.",mdb:"Migration planning and data modelling support."},
+
+ conn:{lane:1,owner:"you",t:"Connectors and change detection",p:["Folder plus file hash","GitHub and Confluence, run on demand","Scheduled, and in CI/CD on each release"],
+   what:"Pulls documents, records each version and skips anything unchanged, so a bi-weekly drop only processes what moved.",
+   kit:"Hash check per file; unchanged files are skipped and every version is stored.",build:"Source connectors and a trigger: manual at first, then a CI/CD job on each release.",mdb:"Atlas Stream Processing if you later want Kafka-fed ingestion."},
+ parse:{lane:1,owner:"you",t:"Structured parser",p:["YAML, Markdown tables, JSON","+ OpenAPI and Kafka configs","+ feature flags and configs"],
+   what:"Turns structured fields (modules, journeys, steps, APIs, topics, routing rules) into links with no LLM involved, so they are exact and repeatable.",
+   kit:"Reuse as is for YAML, Markdown and JSON.",build:"Add parsers for OpenAPI and Kafka configs, mapped to the ontology.",mdb:"Reviews of the parser-to-ontology mapping."},
+ llm:{lane:1,owner:"you",t:"LLM extraction for prose",p:[null,"Trial on meeting notes and PRDs, reviewed by SMEs","All prose sources, reviewed by SMEs"],
+   what:"Reads links between modules that exist only in plain English. Only entity types and IDs from the ontology are allowed, and output is labelled 'inferred' until an SME approves it.",
+   kit:"Not built. The prototype uses alias matching, which records mentions rather than rules.",build:"Extraction prompt, validation against the ontology, and a review queue.",mdb:"Pair-build sessions on the prompt and validation."},
+ resolve:{lane:1,owner:"you",t:"Entity resolver",p:["Glossary + spec aliases","Your glossary, with an owner","Glossary under change control"],
+   what:"Maps every name and acronym to one entity ID, so 'CC', 'Credit Central' and 'CCOS' become one node. Gets more of the links right than any other part.",
+   kit:"Reuse as is: alias lists from the glossary and specs, with collisions reported.",build:"Your glossary, owned by a named person, with a process for adding aliases.",mdb:"Ontology and glossary workshop."},
+ embed:{lane:1,owner:"you",t:"Chunking and embeddings",p:["Local stand-in, or your embedding endpoint if configured","Optional: Atlas Search alone is enough to start","Voyage AI, in-region via AWS Marketplace"],
+   what:"Splits documents into passages and adds vectors for semantic search. Optional, because the graph and keyword search work without any external model.",
+   kit:"Reuse: chunking, plus a pluggable embedding endpoint or local embedder.",build:"Decide when semantic search is needed; deploy an in-region model when it is.",mdb:"Voyage AI via a dedicated deployment in the region you choose."},
+
+ ent:{lane:2,grp:"Collections",owner:"atlas",t:"entities",p:["~185 products, modules, services, statuses…","Your FCU estate","All modules"],
+   what:"One document per thing: product, module, service, topic, status, decision. Holds aliases, attributes and the documents that define it.",
+   kit:"Reuse the schema as is.",build:"Extend the types after the ontology workshop.",mdb:"Flexible document model; no schema migrations when the ontology grows."},
+ edg:{lane:2,grp:"Collections",owner:"atlas",t:"edges (with evidence)",p:["~675 links, each with source quotes","Your FCU links","All links, with history"],
+   what:"One document per relationship, holding every source that states it, the exact quote, a confidence level and start/end dates. This is the core of the design.",
+   kit:"Reuse the schema and indexes as is.",build:"Nothing new; it fills from your sources.",mdb:"Indexed fields that $graphLookup follows, with filters by relationship type and date."},
+ chk:{lane:2,grp:"Collections",owner:"atlas",t:"chunks",p:["211 passages + vectors","Passages (vectors optional)","Passages + in-region vectors"],
+   what:"Text passages with the entities they mention, for search and for the context pack given to an LLM.",
+   kit:"Reuse as is.",build:"Nothing new.",mdb:"Atlas Search and Atlas Vector Search indexes on the same collection."},
+ ver:{lane:2,grp:"Collections",owner:"atlas",t:"sources, versions, change log",p:["Every version + every change","Same","Same, plus audit retention"],
+   what:"The raw text of every version ingested, and one record per change (link opened, closed, source retired). Drives diffs, alerts and audit.",
+   kit:"Reuse as is.",build:"Set retention to your audit policy.",mdb:"Change streams on the change log push alerts as they happen."},
+ eng:{lane:2,grp:"Built-in engines",owner:"atlas",t:"$graphLookup · Atlas Search · Vector Search · change streams",p:["All four, on Atlas Local","All four, on your pilot Atlas project","All four, sized for production"],
+   what:"Graph traversal, keyword search, vector search and live change events run on the same data, with no sync jobs between separate systems.",
+   kit:"Uses all four.",build:"Choose the Atlas tier after the scale test.",mdb:"Sizing, index review, dedicated Search Nodes if search load grows."},
+
+ api:{lane:3,owner:"you",t:"Context API",p:["Prototype JSON API","Hardened service","Behind SSO, per-team access"],
+   what:"Named operations: impact, explore, conflicts and gaps, changes, and the context pack. The web app and the MCP server both call it.",
+   kit:"Reuse the query layer; the HTTP server is a prototype.",build:"Host it as a service on your platform, with logging and authentication.",mdb:"Architecture review."},
+ mcp:{lane:3,owner:"you",t:"MCP server",p:[null,"Read-only tools: impact, explore, context pack","Registered with Piramal Mind agents"],
+   what:"Gives AI agents controlled tools over the context layer, either curated tools on top of the Context API or the MongoDB MCP Server in read-only mode.",
+   kit:"Not built; the JSON API is ready to wrap.",build:"A small MCP server exposing 3–5 tools with tight scopes.",mdb:"MongoDB MCP Server, plus pair-build on the tool design."},
+ notify:{lane:3,owner:"you",t:"Change notifier",p:["Live feed in the app","Alerts to document owners","Teams or Jira, with an SME task"],
+   what:"Watches the change log and tells the right owner when a rule they wrote was contradicted or became stale.",
+   kit:"Reuse: a change stream drives the live feed and stale alerts.",build:"Send alerts to Teams or Jira and route them by document owner.",mdb:"Change streams with resume tokens so no event is lost."},
+ authz:{lane:3,owner:"you",t:"Access control",p:["Tenant field only","Read-only database user, private network","SSO + source-level permissions"],
+   what:"Makes sure each user or agent sees only the sources they are allowed to read.",
+   kit:"Each record carries a tenant field.",build:"Store an access label per source and filter on it in every query; use SSO for the app.",mdb:"Database roles, private endpoints, security review."},
+ llmep:{lane:3,owner:"you",t:"LLM endpoint",p:["Optional: any OpenAI-compatible model","Your approved model, hosted in India","Your approved model, hosted in India"],
+   what:"Writes answers from the context pack and cites its sources. Swappable: nothing in the design depends on one vendor.",
+   kit:"Optional; answers cite passages and facts.",build:"Point to the model your security team approves.",mdb:"Prompt patterns for grounded, cited answers."},
+
+ web:{lane:4,owner:"you",t:"PMs, engineers, QA",p:["Demo web app","Pilot users on FCU","All product teams"],
+   what:"Impact before a change, gaps before writing requirements, and 'how does this journey work?' with sources.",
+   kit:"Reuse or restyle the web app.",build:"Embed it in your portal or keep it standalone.",mdb:"Nothing required."},
+ agents:{lane:4,owner:"you",t:"AI agents",p:[null,"One Piramal Mind agent","All agents, including coding agents"],
+   what:"Agents call the MCP tools to get business context alongside code context, with sources they can cite.",
+   kit:"Not in the prototype.",build:"Register the MCP server with your agent platform.",mdb:"Pair-build on tool design."},
+ sme:{lane:4,owner:"you",t:"Document owners (SMEs)",p:["Edit in the Library page","Review queue: conflicts and LLM links","Review workflow they own"],
+   what:"Fix the source document, not the graph. The next ingest closes the old link and the conflict clears.",
+   kit:"Reuse the in-app editor and conflict view.",build:"A review queue for conflicts, stale alerts and LLM-inferred links.",mdb:"Nothing required."},
+
+ onto:{gov:1,owner:"you",t:"Ontology and glossary",p:["Draft: ~20 entity types","Agreed in a workshop","Versioned, under change control"],
+   what:"The fixed list of entity types and relationships, plus the glossary of names. Everything else depends on it.",
+   kit:"Reuse the draft ontology as a starting point.",build:"Agree it in a workshop; name an owner.",mdb:"Co-run the workshop."},
+ review:{gov:1,owner:"you",t:"SME review",p:["Conflicts and stale alerts in the app","Queue for LLM-inferred links","Part of the release process"],
+   what:"Inferred links don't count as facts until a person approves them. Conflicts go to the owners of both documents.",
+   kit:"Conflict and stale views.",build:"The queue, and who approves what.",mdb:"Process design."},
+ evalq:{gov:1,owner:"you",t:"Test questions and scoring",p:["End-to-end checks","10–20 real PM questions, scored","Regression suite in CI"],
+   what:"Real questions with expected answers and sources. Shows the system is correct, and keeps it correct as sources change.",
+   kit:"Reuse: engine self-test and end-to-end test.",build:"The question set and expected answers.",mdb:"Scoring harness and retrieval tuning."}
+};
+var LANES=["Sources","Ingest & extract","MongoDB Atlas · one cluster","Access","Users"];
+var TR={
+ change:{title:"A document changes",steps:[
+  ["conf","<b>A PM updates a PRD</b> or a spec changes in GitHub."],
+  ["conn","<b>Change detection</b> compares hashes. Unchanged files are skipped; only the edited one moves on."],
+  ["parse","<b>Structured fields</b> are parsed into links, with no LLM involved."],
+  ["llm","<b>Prose</b> goes through LLM extraction, restricted to the ontology and marked 'inferred'."],
+  ["resolve","<b>Names are resolved</b> to entity IDs through the glossary."],
+  ["edg","<b>Evidence is compared</b> with what this file said last time. Links it dropped are retired and closed if no other source still states them."],
+  ["ver","<b>The new version and every change</b> are written to the change log."],
+  ["notify","<b>A change stream</b> triggers the notifier at once."],
+  ["sme","<b>The owner of a now-stale document</b> gets an alert and fixes the source."]]},
+ impact:{title:"An impact question",steps:[
+  ["web","<b>A PM asks</b> “If we change Refer routing for UCL, what is affected?”"],
+  ["authz","<b>Access control</b> limits the query to sources this user can read."],
+  ["api","<b>The Context API</b> runs the impact operation."],
+  ["eng","<b>One $graphLookup</b> follows structural links and business rules for up to 3 hops, with filters by type and date."],
+  ["edg","<b>Each link returned</b> carries its sources and exact quotes."],
+  ["ent","<b>Entities and owners</b> are attached, giving a list of who must review what."],
+  ["web","<b>The answer</b>: affected modules, the documents to re-read and their owners, each with evidence."]]},
+ agent:{title:"An agent asks via MCP",steps:[
+  ["agents","<b>An agent</b> needs business context: “Which statuses send a UCL case to manager review?”"],
+  ["mcp","<b>It calls an MCP tool</b> (context pack) with a read-only scope."],
+  ["authz","<b>Permissions</b> filter what the agent can see."],
+  ["eng","<b>Atlas Search</b> (and Vector Search, if enabled) finds the most relevant passages."],
+  ["chk","<b>Passages</b> come back with the entities they mention."],
+  ["edg","<b>Graph expansion</b> adds the exact rules within 2 hops, with confidence and sources."],
+  ["jira","<b>Optionally</b>, the agent fetches related Jira tickets live."],
+  ["llmep","<b>Your approved LLM</b> answers from the context pack and cites [passage] and [fact]."]]}
+};
+var phase=1, trace=null, sel="edg";
+var arch=document.getElementById("arch"), gov=document.getElementById("gov");
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+function nodeBtn(id){
+  var n=N[id], b=document.createElement("button");
+  b.type="button"; b.className="node"; b.dataset.id=id; b.dataset.owner=n.owner;
+  b.innerHTML='<span class="t">'+esc(n.t)+'</span><span class="s"></span>';
+  b.addEventListener("click",function(){sel=id;render();});
+  return b;
+}
+function build(){
+  LANES.forEach(function(name,i){
+    var lane=document.createElement("div"); lane.className="lane"+(i===2?" atlas":"");
+    lane.innerHTML='<div class="lane-h"><span class="mono">'+esc(name)+'</span><span class="n">0'+(i+1)+'</span></div>';
+    var lastGrp=null;
+    Object.keys(N).forEach(function(id){
+      var n=N[id]; if(n.lane!==i) return;
+      if(n.grp && n.grp!==lastGrp){var g=document.createElement("div");g.className="sub";g.textContent=n.grp;lane.appendChild(g);lastGrp=n.grp;}
+      lane.appendChild(nodeBtn(id));
+    });
+    arch.appendChild(lane);
+  });
+  var gl=document.createElement("div"); gl.className="mono"; gl.textContent="Governance"; gov.appendChild(gl);
+  Object.keys(N).forEach(function(id){ if(N[id].gov) gov.appendChild(nodeBtn(id)); });
+  document.querySelectorAll("[data-phase]").forEach(function(b){b.addEventListener("click",function(){phase=+b.dataset.phase;render();});});
+  document.querySelectorAll("[data-trace]").forEach(function(b){b.addEventListener("click",function(){trace=(trace===b.dataset.trace)?null:b.dataset.trace;render();});});
+}
+function render(){
+  document.querySelectorAll("[data-phase]").forEach(function(b){b.setAttribute("aria-pressed",String(+b.dataset.phase===phase));});
+  document.querySelectorAll("[data-trace]").forEach(function(b){b.setAttribute("aria-pressed",String(b.dataset.trace===trace));});
+  var order={}; if(trace){TR[trace].steps.forEach(function(s,i){(order[s[0]]=order[s[0]]||[]).push(i+1);});}
+  arch.classList.toggle("tracing",!!trace); gov.classList.toggle("tracing",!!trace);
+  document.querySelectorAll(".node").forEach(function(el){
+    var id=el.dataset.id, n=N[id], txt=n.p[phase], first=n.p.findIndex(function(x){return x;});
+    el.querySelector(".s").textContent = txt || ("Added in "+PH[first]);
+    el.classList.toggle("off",!txt);
+    el.classList.toggle("sel",id===sel);
+    el.classList.toggle("ontrace",!!order[id]);
+    var old=el.querySelector(".badge"); if(old) old.remove();
+    if(order[id]){var bd=document.createElement("span");bd.className="badge";bd.textContent=order[id].join("·");el.appendChild(bd);}
+    if(trace && !order[id]) el.style.opacity=""; 
+  });
+  gov.querySelectorAll(".node").forEach(function(el){ if(trace && !el.classList.contains("ontrace")) el.style.opacity=".3"; else el.style.opacity=""; });
+  var st=document.getElementById("steps");
+  if(trace){
+    st.innerHTML='<div class="eyebrow">Trace · '+esc(TR[trace].title)+'</div><ol>'+TR[trace].steps.map(function(s){
+      var off=!N[s[0]].p[phase]; return '<li><span>'+s[1]+(off?' <em style="color:var(--artifact-text-secondary)">(from '+PH[N[s[0]].p.findIndex(function(x){return x;})]+')</em>':'')+'</span></li>';}).join("")+'</ol>';
+  } else {
+    st.innerHTML='<div class="eyebrow">How to read this</div><p class="hint">Choose a <b>Trace</b> above to number the steps a request takes through the system. Changing the <b>Phase</b> updates each box: faded boxes arrive in a later phase.</p>'+
+    '<p class="hint" style="margin-top:12px">Showing: <b>'+PH[phase]+'</b>. '+({0:"Everything runs on one laptop with Atlas Local, on 4 real specs and 16 sample documents.",1:"Your real FCU documents in a pilot Atlas project on AWS, used by a small pilot group and one agent.",2:"All sources, all teams and agents, refreshed in CI/CD on each release."})[phase]+'</p>';
+  }
+  var n=N[sel], own={you:'<span class="tag you">Piramal builds</span>',atlas:'<span class="tag atlas">MongoDB Atlas</span>',kit:'<span class="tag">Your system</span>'}[n.owner];
+  var now=n.p[phase];
+  document.getElementById("detail").innerHTML='<div class="eyebrow">Selected component</div><h3>'+esc(n.t)+'</h3>'+own+
+   '<p class="what" style="margin-top:10px">'+esc(n.what)+'</p><dl class="kv">'+
+   '<dt>In '+PH[phase]+'</dt><dd>'+esc(now||("Not yet: arrives in "+PH[n.p.findIndex(function(x){return x;})]))+'</dd>'+
+   '<dt>In the prototype</dt><dd>'+esc(n.kit)+'</dd>'+
+   '<dt>Your team</dt><dd>'+esc(n.build)+'</dd>'+
+   '<dt>MongoDB</dt><dd>'+esc(n.mdb)+'</dd></dl>';
+}
+build(); render();
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,33 @@
+# SIMULATED for PoC: vendor integration contract summary
+name: LoanGuard
+aliases: [loanguard, lg vendor, document fraud screening]
+description: >
+  LoanGuard is the external vendor for document-fraud screening. fcu-service submits documents.
+  LoanGuard calls back on POST /reverseAPI with FCU_Status (PASS | FAIL | PARTIAL), Case_Severity
+  and per-document triggers. It is not used for Prism-only products (SCUBL), or when
+  ENABLE_FCU_LOGUARD_SKIP_FLOW makes a lead eligible to skip it.
+subModules:
+  - name: LoanGuard Screening Contract
+    aliases: [lg contract, reverseapi contract]
+    parentModule: LoanGuard
+    platform: [LoanGuard]
+    provenance: {source: "SIMULATED", verifiedAt: "2026-10-01", confidence: OBSERVED}
+    journeys:
+      - name: Screen documents
+        steps:
+          - order: 1
+            description: >
+              Vendor SLA: 4 business hours for PL and UCL, 1 business day for Mortgages. Commercials are
+              per document screened, so the LoanGuard skip expansion to UCL reduces cost.
+            actions:
+              - name: LoanGuard callback
+                startingPoint: {repoHint: "LoanGuard -> fcu-service", reference: "POST /reverseAPI"}
+                apiHint: {method: POST, path: "/reverseAPI"}
+                provenance: {confidence: VERIFIED}
+integrationHops:
+  - from: fcu-service
+    to: loanguard
+    trigger: "LoanGuardApplicable=true: submit documents"
+    transport: Sync API
+    provenance: {confidence: OBSERVED}
+provenance: {source: "SIMULATED for PoC", verifiedAt: "2026-10-01", confidence: OBSERVED}

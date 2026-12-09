@@ -1,0 +1,90 @@
+# SIMULATED for PoC: same schema as the context-store platform specs
+name: Sales Central
+aliases: [sales central, sales-central, sc platform]
+valueChainPosition: >
+  First platform in the loan journey. Sources leads, logs applications in, collects
+  documents and hands the application to Credit Central for underwriting.
+description: >
+  Sales Central (SC) owns lead capture, login, document collection and customer
+  communication. After sanction it is also where FCU queries raised by the FCU Sampler
+  are resolved by the SC User. A new FCU-relevant document upload in SC causes
+  FCU re-initiation (see fcu_sampler.yaml, "FCU re-initiation scope").
+services:
+  - name: sc-lead-service
+    repo: github.piramalfinance.com/sales/sc-lead-service
+    role: Lead capture and login APIs
+    language: Java
+  - name: sc-document-service
+    repo: github.piramalfinance.com/sales/sc-document-service
+    role: Document upload, classification and FCU-importance tagging
+    language: Java
+subModules:
+  - name: Lead Login & Document Collection
+    aliases: [login, document collection, document upload]
+    parentModule: Sales Central
+    platform: [Sales Central]
+    provenance: {source: "SIMULATED", verifiedAt: "2026-10-01", confidence: OBSERVED}
+    journeys:
+      - name: Login and upload KYC and income documents
+        steps:
+          - order: 1
+            description: >
+              SC User logs the lead in for PL, UCL, UBL, SCUBL, MSME or Mortgages and uploads
+              KYC, income and property documents. Each document is tagged with an
+              FCU-importance flag.
+            actions:
+              - name: Upload document
+                startingPoint: {repoHint: "sc-web -> sc-document-service", reference: "DocumentUploadController"}
+                apiHint: {method: POST, path: "/api/v1/sc/lead/{leadId}/documents"}
+                provenance: {confidence: OBSERVED}
+          - order: 2
+            description: >
+              If a document with FCU importance is uploaded after FCU has been initiated,
+              sc-document-service publishes SC_DOCUMENT_UPLOADED. FCU uses this to decide
+              on auto re-initiation.
+            actions:
+              - name: Publish document-uploaded event
+                startingPoint: {repoHint: "sc-document-service -> fcu-sampler-service (Kafka)", reference: "DocumentEventPublisher"}
+                apiHint: {method: KAFKA, path: "topic: SC_DOCUMENT_UPLOADED"}
+                provenance: {confidence: OBSERVED}
+  - name: FCU Query Resolution
+    aliases: [fcu query, query resolution, pending query]
+    parentModule: Sales Central
+    platform: [Sales Central]
+    provenance: {source: "SIMULATED", verifiedAt: "2026-10-01", confidence: OBSERVED}
+    journeys:
+      - name: SC User resolves FCU query
+        steps:
+          - order: 1
+            description: >
+              When the FCU Sampler tags a document as Query, the case appears in the SC
+              "FCU Query" tab (QueryRaisedToSalesCentral). The SC User fixes the document
+              or adds remarks and resubmits (QueryResolvedFromSalesCentral). The case then
+              moves to the Sampler's "Query Resolved" tray.
+            actions:
+              - name: Resolve FCU query
+                startingPoint: {repoHint: "sc-web -> sc-lead-service -> fcu-sampler-service", reference: "FcuQueryController"}
+                apiHint: {method: POST, path: "/api/v1/sc/lead/{leadId}/fcu-query/resolve"}
+                provenance: {confidence: OBSERVED}
+        conditions:
+          - name: Query SLA
+            description: >
+              SC must resolve FCU queries within 48 hours for PL and UCL and 72 hours for
+              Mortgages. Unresolved queries block sanction-to-disbursement.
+integrationHops:
+  - from: sales-central
+    to: credit-central
+    trigger: "Login complete: application handed to CC for underwriting"
+    transport: Sync API
+    provenance: {confidence: OBSERVED}
+  - from: fcu-sampler-service
+    to: sales-central
+    trigger: "Sampler raises query (QueryRaisedToSalesCentral)"
+    transport: Sync API
+    provenance: {confidence: OBSERVED}
+  - from: sc-document-service
+    to: fcu-sampler-service
+    trigger: "FCU-relevant document uploaded: SC_DOCUMENT_UPLOADED event"
+    transport: Kafka
+    provenance: {confidence: OBSERVED}
+provenance: {source: "SIMULATED for PoC", verifiedAt: "2026-10-01", confidence: OBSERVED}

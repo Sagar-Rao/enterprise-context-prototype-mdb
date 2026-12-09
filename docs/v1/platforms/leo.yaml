@@ -1,0 +1,38 @@
+# SIMULATED for PoC
+name: LEO
+aliases: [leo, leo quality scoring, quality scoring engine]
+description: >
+  LEO is the quality-scoring engine. It produces document-level and case-level triggers (Leo
+  triggers) that the FCU Sampler and FCU Manager can see. The Agency cannot see them. LEO also
+  powers the AI Sampling recommendations.
+services:
+  - name: leo-scoring-service
+    repo: github.piramalfinance.com/risk/leo-scoring-service
+    role: Scoring and trigger generation
+    language: Python
+subModules:
+  - name: Leo Triggers
+    aliases: [leo triggers, ai sampling recommendation]
+    parentModule: LEO
+    platform: [LEO]
+    provenance: {source: "SIMULATED", verifiedAt: "2026-10-01", confidence: OBSERVED}
+    journeys:
+      - name: Score case for FCU
+        steps:
+          - order: 1
+            description: >
+              fcu-sampler-service calls GetLeoResult. LEO returns triggers (e.g. INCOME_MISMATCH,
+              ADDRESS_DEDUPE_HIT) with severities. Gold Loan triggers (purity and weight
+              anomalies) are not built yet.
+            actions:
+              - name: Get Leo result
+                startingPoint: {repoHint: "fcu-sampler-service -> leo-scoring-service", reference: "LeoClient"}
+                apiHint: {method: POST, path: "/api/v1/leo/score"}
+                provenance: {confidence: OBSERVED}
+integrationHops:
+  - from: fcu-sampler-service
+    to: leo-scoring-service
+    trigger: "GetLeoResult during scrutiny"
+    transport: Sync API
+    provenance: {confidence: OBSERVED}
+provenance: {source: "SIMULATED for PoC", verifiedAt: "2026-10-01", confidence: OBSERVED}

@@ -1,0 +1,39 @@
+# SIMULATED for PoC: service-level spec
+name: Credit Decision Service
+aliases: [cds, credit decision service, crx-credit-decision-service]
+description: >
+  CDS runs the Credit Central sanction workflow as ordered steps. FcuInitiationStep is the
+  only producer of SFDC_CREATE_FCU. CDS also has a listener for
+  FCU_DOCUMENT_VERIFICATION_RESPONSE, but it is disabled in production
+  (document.verification.event.listener.enabled=false).
+services:
+  - name: crx-credit-decision-service
+    repo: github.piramalfinance.com/credit/crx-credit-decision-service
+    role: Workflow step engine for sanction
+    language: Java
+subModules:
+  - name: FCU Initiation Step
+    aliases: [fcuinitiationstep, fcu initiation step]
+    parentModule: Credit Decision Service
+    platform: [Credit Central]
+    provenance: {source: "SIMULATED", verifiedAt: "2026-10-01", confidence: VERIFIED}
+    journeys:
+      - name: Build and publish DocumentVerificationPayload
+        steps:
+          - order: 1
+            description: >
+              Builds DocumentVerificationPayload (ProductName, ApplicationNo, Source=CC,
+              LoanGuardApplicable, Applicants, Documents) and publishes it to SFDC_CREATE_FCU
+              without a leadId partition key (see INC-FCU-2026-0915).
+            actions:
+              - name: Publish SFDC_CREATE_FCU
+                startingPoint: {repoHint: "crx-credit-decision-service -> fcu-service (Kafka)", reference: "FcuInitiationStep.execute"}
+                apiHint: {method: KAFKA, path: "topic: SFDC_CREATE_FCU"}
+                provenance: {confidence: VERIFIED}
+integrationHops:
+  - from: fcu-service
+    to: crx-credit-decision-service
+    trigger: "FCU_DOCUMENT_VERIFICATION_RESPONSE (listener disabled in production)"
+    transport: Kafka
+    provenance: {confidence: OBSERVED}
+provenance: {source: "SIMULATED for PoC", verifiedAt: "2026-10-01", confidence: VERIFIED}

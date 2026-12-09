@@ -1,0 +1,36 @@
+# Enterprise glossary (SIMULATED for PoC)
+# Format: TERM :: Expansion :: entity id :: aliases (comma-separated; prefix "=" = case-sensitive) :: description
+# This file is the master alias list. The context layer uses it for entity resolution, so "CC", "Credit Central"
+# and "CCOS" all resolve to the same node.
+
+NBFC :: Non-Banking Financial Company :: org:the-nbfc :: =NBFC, the company, our company :: The lending company that owns all platforms below.
+RBI :: Reserve Bank of India :: org:rbi :: =RBI, Reserve Bank of India :: Regulator for the NBFC.
+SC :: Sales Central :: platform:sales-central :: =SC, Sales Central, sales-central, SC User :: Lead sourcing, login, document collection and FCU query resolution.
+CC :: Credit Central :: platform:credit-central :: =CC, Credit Central, credit-central, CCOS, CREDIT_CENTRAL :: Underwriting and sanction platform. Initiates FCU after sanction.
+CDS :: Credit Decision Service :: service:crx-credit-decision-service :: =CDS, crx-credit-decision-service, Credit Decision Service :: Credit Central service that runs the sanction workflow steps, including FcuInitiationStep.
+OC :: Ops Central :: platform:ops-central :: =OC, Ops Central, ops-central :: Operations and disbursement platform.
+FCU :: Fraud Control Unit :: platform:fcu :: =FCU, Fraud Control Unit, Field Credit Unit :: Post-sanction fraud control: document screening, sampling, field verification, manager review. Older specs expand FCU as "Field Credit Unit".
+LVS :: LVS (FCU user interface) :: service:fcu-web :: =LVS, fcu-web, fcu-next :: Web UI used by Sampler, Agency and FCU Manager.
+LG :: LoanGuard :: platform:loanguard :: =LG, LoanGuard, Loanguard, loanguard :: External vendor for document-fraud screening. Calls back via POST /reverseAPI.
+PRISM :: Prism :: platform:prism :: Prism, prism :: Field verification system that receives FCU verification requests.
+LEO :: LEO quality scoring engine :: platform:leo :: =LEO, =Leo, LEO engine :: Produces quality / fraud triggers shown to Sampler and FCU Manager.
+OGL :: On-Ground Level :: concept:ogl :: =OGL, On-Ground Level :: Field verification fields filled by the Agency.
+MOM :: Minutes of Meeting :: concept:mom :: =MOM :: Meeting minutes. A key source of business rules.
+PL :: Personal Loan :: product:pl :: =PL, Personal Loan :: Unsecured retail product.
+UCL :: UCL :: product:ucl :: =UCL :: Unsecured retail product, centralised FCU model with PL.
+UBL :: UBL :: product:ubl :: =UBL :: Unsecured business loan product.
+SCUBL :: SCUBL :: product:scubl :: =SCUBL :: Secured business loan product. Prism-only FCU route.
+MSME :: MSME :: product:msme :: =MSME :: Secured MSME lending.
+MORTGAGES :: Mortgages :: product:mortgages :: Mortgages, Mortgage, =HL, =LAP, Home Loan, Loan Against Property :: Secured mortgage products (HL, LAP).
+GOLD :: Gold Loan :: product:gold-loan :: Gold Loan, gold loan, Gold Loans, gold loans :: Planned new product.
+SUSPECT_FRAUD :: Suspect Fraud :: status:suspect-fraud :: Suspect Fraud, Suspected Fraud, =SUSPECTED_FRAUD :: Agency overall status.
+NEGATIVE :: Negative :: status:negative :: =Negative, =NEGATIVE :: Agency overall status.
+REFER :: Refer :: status:refer :: =Refer, =REFER :: Agency overall status (not the same as REFER_TO_CREDIT).
+POSITIVE :: Positive :: status:positive :: =Positive, =POSITIVE :: Agency overall status.
+REFER_TO_CREDIT :: Refer to Credit :: status:refer-to-credit :: =REFER_TO_CREDIT, Refer to Credit :: FCU complete status sent back to CC.
+CM :: Credit Manager :: role:credit-manager :: Credit Manager :: Credit role. Can manually re-initiate FCU for PL soft sanction.
+SOFT_SANCTION :: Soft Sanction :: concept:soft-sanction :: Soft Sanction, soft sanction :: Provisional sanction stage (PL).
+SFDC :: Salesforce (legacy sourcing) :: platform:sfdc :: =SFDC, Salesforce :: Legacy lead source. Can also send FCU events.
+SAMPLER :: FCU Sampler :: module:fcu-sampler :: =Sampler, =Samplers, fcu-sampler :: First human role in FCU (Scrutiny Stage).
+AGENCY :: FCU Agency :: module:fcu-agency :: =Agency, =Agencies, fcu-agency :: Field verification role in FCU (Verification Stage).
+FCU_MANAGER :: FCU Manager :: module:fcu-manager :: FCU Manager, FCU Managers :: Final FCU role (Review Stage).

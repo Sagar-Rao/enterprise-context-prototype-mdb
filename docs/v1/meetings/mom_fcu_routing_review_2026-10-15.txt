@@ -1,0 +1,16 @@
+MINUTES OF MEETING (SIMULATED for PoC)
+Title: FCU Routing Review: centralised products and Gold Loan
+Date: 2026-10-15
+Attendees: Head of FCU, FCU Product Owner, Credit Policy (Retail), Sales Central PM, New Products PM
+
+Context
+FCU Manager review load for UCL has grown 40% QoQ. Most UCL Refer cases are later approved by the Credit Manager anyway.
+
+DECISION D1: For UCL, the Agency status Refer will no longer route to FCU Manager review. These cases complete FCU as REFER_TO_CREDIT and go to the Credit Manager. PL is unchanged. Effective with the December release.
+DECISION D2: The Gold Loan pilot will use the Prism-only FCU route with branch-mapped Sampler allocation. LoanGuard is not applicable to gold appraisal certificates.
+DECISION D3: FCU Manager review triggers for Gold Loan stay open. New Products PM to propose by 2026-11-30.
+
+Action items
+AI-1: Product Office to update product_catalogue.md for D1 and D2. Owner: Product Office.
+AI-2: FCU Product Owner to update fcu_Manager.yaml and fcu_agency.yaml routing text for D1. Owner: FCU Product Owner.
+AI-3: Engineering to confirm the transport for Sampler to Agency tray routing (marked UNKNOWN in the FCU specs).

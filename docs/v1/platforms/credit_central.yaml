@@ -1,0 +1,97 @@
+# SIMULATED for PoC
+name: Credit Central
+aliases: [credit central, credit-central, ccos]
+valueChainPosition: >
+  Underwriting and sanction. Initiates FCU after sanction. FCU completion is
+  required before Ops Central can disburse secured products.
+description: >
+  Credit Central (CC) runs bureau checks, policy rules and the sanction workflow. The sanction
+  workflow runs in crx-credit-decision-service (CDS). After sanction, the CDS
+  FcuInitiationStep publishes SFDC_CREATE_FCU, which fcu-service consumes. CCOS publishes
+  CREDIT_CENTRAL_CREATE_FCUSAMPLER so that fcu-dashboard-service creates the Sampler case.
+services:
+  - name: ccos-service
+    repo: github.piramalfinance.com/credit/ccos-service
+    role: Credit Central case operating system (case state, tasks, Kafka events)
+    language: Java
+  - name: crx-credit-decision-service
+    repo: github.piramalfinance.com/credit/crx-credit-decision-service
+    role: Sanction workflow steps including FcuInitiationStep
+    language: Java
+subModules:
+  - name: Underwriting & Sanction
+    aliases: [sanction, underwriting, credit decision]
+    parentModule: Credit Central
+    platform: [Credit Central]
+    provenance: {source: "SIMULATED", verifiedAt: "2026-10-01", confidence: OBSERVED}
+    journeys:
+      - name: Sanction and FCU initiation
+        steps:
+          - order: 1
+            description: >
+              Credit Manager reviews the bureau, policy and income assessment and sanctions
+              the loan. For PL, a Soft Sanction is allowed before final sanction.
+          - order: 2
+            description: >
+              On sanction, CDS FcuInitiationStep publishes DocumentVerificationPayload to
+              SFDC_CREATE_FCU. fcu-service consumes it and runs LoanGuard or the Prism-only route.
+            actions:
+              - name: Publish FCU initiation event
+                startingPoint: {repoHint: "crx-credit-decision-service -> fcu-service (Kafka)", reference: "FcuInitiationStep"}
+                apiHint: {method: KAFKA, path: "topic: SFDC_CREATE_FCU"}
+                provenance: {confidence: VERIFIED}
+          - order: 3
+            description: >
+              CCOS publishes CREDIT_CENTRAL_CREATE_FCUSAMPLER so that fcu-dashboard-service creates
+              FCUSamplerCaseEntry. Known issue INC-FCU-2026-0915: the event has no leadId key.
+            actions:
+              - name: Create Sampler case
+                startingPoint: {repoHint: "ccos-service -> fcu-dashboard-service (Kafka)", reference: "FcuSamplerEventPublisher"}
+                apiHint: {method: KAFKA, path: "topic: CREDIT_CENTRAL_CREATE_FCUSAMPLER"}
+                provenance: {confidence: OBSERVED}
+        conditions:
+          - name: Manual FCU initiation on Soft Sanction
+            description: >
+              Credit Manager can manually initiate or re-initiate FCU for PL Soft Sanction cases.
+              Matches the "Manual re-initiation scope" rule in fcu_Manager.yaml.
+  - name: FCU Outcome Handling
+    aliases: [fcu outcome, fcu status update]
+    parentModule: Credit Central
+    platform: [Credit Central]
+    provenance: {source: "SIMULATED", verifiedAt: "2026-10-01", confidence: OBSERVED}
+    journeys:
+      - name: Receive FCU completion
+        steps:
+          - order: 1
+            description: >
+              CC receives the FCU completion status (POSITIVE, WAIVED, NEGATIVE, REFER_TO_CREDIT,
+              SUSPECTED_FRAUD) from fcu-dashboard-service after FCU Manager submission, or after
+              Sampler submission for Screened-only cases. REFER_TO_CREDIT sends the case back
+              to the Credit Manager.
+            actions:
+              - name: Update FCU status on case
+                startingPoint: {repoHint: "fcu-dashboard-service -> ccos-service", reference: "FcuStatusListener"}
+                apiHint: {method: KAFKA, path: "topic: FCU_STATUS_UPDATE"}
+                provenance: {confidence: OBSERVED}
+integrationHops:
+  - from: crx-credit-decision-service
+    to: fcu-service
+    trigger: "Sanction: FcuInitiationStep publishes SFDC_CREATE_FCU"
+    transport: Kafka
+    provenance: {confidence: VERIFIED}
+  - from: ccos-service
+    to: fcu-dashboard-service
+    trigger: "CREDIT_CENTRAL_CREATE_FCUSAMPLER creates Sampler case"
+    transport: Kafka
+    provenance: {confidence: OBSERVED}
+  - from: fcu-dashboard-service
+    to: ccos-service
+    trigger: "FCU complete: FCU_STATUS_UPDATE"
+    transport: Kafka
+    provenance: {confidence: OBSERVED}
+  - from: credit-central
+    to: ops-central
+    trigger: "Sanctioned and FCU complete: case released for disbursement"
+    transport: Sync API
+    provenance: {confidence: OBSERVED}
+provenance: {source: "SIMULATED for PoC", verifiedAt: "2026-10-01", confidence: OBSERVED}

@@ -1,0 +1,174 @@
+module:
+  name: FCU Agency
+  aliases: [fcu agency, agency, agency verification, field verification, verification stage, agency tray]
+  platform: [FCU]
+  description: >
+    The Agency is the second human role in the FCU workflow, operating at the
+    Verification Stage inside LVS (fcu-web). After a Sampler tags one or more
+    documents as Sampled, those documents appear in the respective Agency's tray
+    (per Sampler's document-level agency selection). The Agency conducts physical
+    field verification and submits an FCU Report with an overall status. Only
+    documents specifically selected by the Sampler are sent to the Agency. Agency
+    visibility is restricted compared to Sampler and Manager — only AI-based
+    document triggers are visible (not Leo triggers or full dedupe details).
+  provenance:
+    source: >
+      MOM: FCU Function Workflow – SC-CC-LVS (Kishore Jamsutkar, 29-05-2026 +
+      30-05-2026 follow-up email); context-store/platforms/fcu.yaml;
+      qa/fcu-dashboard-service-automation testdata (getFcuVerificationDetails.yml,
+      getFcuVerificationDetailsAgency.yml, GetDocumentList.yml,
+      DocumentDownload.yml, SaveVerificationStatus.yml direct reads)
+    verifiedAt: "2026-09-24"
+    confidence: OBSERVED
+
+
+subModules:
+
+  - name: Document Receipt & Tray
+    aliases: [agency tray, agency queue, sampled documents]
+    parentModule: FCU Agency
+    platform: [FCU]
+    provenance:
+      source: "MOM FCU Function Workflow 29-05-2026 & 30-05-2026"
+      verifiedAt: "2026-09-24"
+      confidence: OBSERVED
+    journeys:
+      - name: Agency receives sampled documents
+        steps:
+          - order: 1
+            description: >
+              After Sampler submits a Sampled case, only the documents tagged
+              Sampled and assigned to a specific agency appear in that agency's
+              tray. Documents tagged Screened or Query are NOT sent to the agency.
+              Agency can view document details and download documents for field
+              verification.
+            actions:
+              - name: View assigned sampled documents
+                startingPoint:
+                  repoHint: fcu-web -> fcu-dashboard-service or fcu-service
+                  reference: "getFcuVerificationDetailsAgency event — agency-specific document view"
+                apiHint:
+                  method: GET
+                  path: "/api/v1/fcu-dashboard/lead/{leadId}/verification-details/agency (inferred)"
+                provenance: {confidence: OBSERVED}
+
+              - name: Download document
+                startingPoint:
+                  repoHint: fcu-web -> fcu-dashboard-service
+                  reference: "DocumentDownload.yml event"
+                apiHint:
+                  method: GET
+                  path: "/api/v1/fcu-dashboard/lead/{leadId}/documents/download (inferred)"
+                provenance: {confidence: OBSERVED}
+                notes: "Document download is an existing feature that must remain available to Agency."
+
+
+  - name: Field Verification & Report Submission
+    aliases: [field verification, agency submission, fcu report, verification status, overall status]
+    parentModule: FCU Agency
+    platform: [FCU]
+    provenance:
+      source: >
+        MOM FCU Function Workflow 29-05-2026;
+        qa/fcu-dashboard-service-automation: SaveVerificationStatus.yml,
+        getFcuVerificationDetails.yml
+      verifiedAt: "2026-09-24"
+      confidence: OBSERVED
+    journeys:
+      - name: Agency conducts verification and submits report
+        steps:
+          - order: 1
+            description: >
+              Agency performs physical field verification using the sampled documents
+              and any OGL (On-Ground Level) dropdowns available in LVS. All OGL
+              related options and dropdowns must be visible for selection.
+            actions:
+              - name: Fill verification details (OGL dropdowns)
+                provenance: {confidence: OBSERVED}
+                notes: "All OGL-related options and dropdowns must remain visible and selectable."
+
+          - order: 2
+            description: >
+              Agency selects an Overall Status for the case from:
+              - Suspect Fraud
+              - Negative
+              - Refer
+              - Positive
+              An Overall Remarks field is available at time of submission (free text).
+            actions:
+              - name: Select overall status and add remarks
+                provenance: {confidence: OBSERVED}
+
+          - order: 3
+            description: >
+              Agency submits the FCU Report. On submission, the case routes to FCU
+              Manager's tray (for Mortgages/UBL: only Suspect Fraud cases; for
+              PL/UCL: Suspect Fraud, Negative, and Refer cases). Positive cases
+              flow directly to completion without manager review for Mortgages/UBL.
+            actions:
+              - name: Submit FCU verification report
+                startingPoint:
+                  repoHint: fcu-web -> fcu-dashboard-service
+                  reference: "SaveVerificationStatus event"
+                apiHint:
+                  method: POST
+                  path: "/api/v1/fcu-dashboard/lead/{leadId}/verification-status (inferred)"
+                provenance: {confidence: OBSERVED}
+
+    conditions:
+      - name: Return by FCU Manager
+        description: >
+          FCU Manager can return the case to Agency with remarks for
+          corrections/rectification of status or remarks. Agency is then
+          allowed to correct records and change status as per Manager remarks.
+          Return is applicable only for FCU completed/under-review records
+          and only for Sampled FCU records.
+      - name: Agency corrections
+        description: >
+          Agency is allowed to correct records and change status as per
+          FCU Manager's remarks when a case is returned.
+
+
+visibilityRules:
+  agency:
+    canSee:
+      - Documents specifically assigned by Sampler (not all case documents)
+      - AI-based document triggers only (NOT Leo triggers, NOT full dedupe details)
+      - OGL-related options and dropdowns
+      - Overall Remarks field at submission
+    cannotSee:
+      - Leo triggers
+      - Full dedupe details
+      - LVS case-level information beyond their assigned documents
+      - AI Sampling recommendations (Sampler-only)
+    canDo:
+      - View and download sampled documents
+      - Fill OGL dropdowns
+      - Select overall status (Suspect Fraud / Negative / Refer / Positive)
+      - Add overall remarks
+      - Submit FCU verification report
+      - Correct records and change status per FCU Manager remarks (when returned)
+    cannotDo:
+      - View or act on documents not assigned to them by Sampler
+      - See PII data beyond what their assigned documents contain
+
+
+integrationHops:
+  - from: fcu-sampler-service (via Sampler submission)
+    to: fcu-agency tray (fcu-service / fcu-dashboard-service)
+    trigger: "Sampler submits Sampled case — sampled documents appear in Agency tray"
+    transport: UNKNOWN
+    provenance: {confidence: OBSERVED}
+    notes: "Exact mechanism for routing sampled docs to agency tray not traced from test data."
+
+  - from: fcu-web (Agency)
+    to: fcu-dashboard-service
+    trigger: "Agency views documents, fills OGL fields, submits FCU report"
+    transport: Sync API
+    provenance: {confidence: OBSERVED}
+
+  - from: fcu-dashboard-service
+    to: fcu-service or credit-central
+    trigger: "Agency report submission — triggers FCU Manager review or FCU completion"
+    transport: UNKNOWN
+    provenance: {confidence: OBSERVED}

@@ -1,0 +1,38 @@
+# SIMULATED for PoC
+name: Prism
+aliases: [prism, prism field verification, field verification system]
+description: >
+  Prism coordinates field verification requests from FCU. fcu-service publishes
+  FCU_PRISM_VERIFICATION_REQUEST and schedules a timeout job. Prism tasks surface to the Agency
+  in LVS. Prism-only products (SCUBL) come straight here without LoanGuard.
+services:
+  - name: prism-service
+    repo: github.piramalfinance.com/fcu/prism-service
+    role: Field verification task orchestration
+    language: Java
+subModules:
+  - name: Prism Verification Request
+    aliases: [prism request, field visit request]
+    parentModule: Prism
+    platform: [Prism]
+    provenance: {source: "SIMULATED", verifiedAt: "2026-10-01", confidence: OBSERVED}
+    journeys:
+      - name: Create field verification task
+        steps:
+          - order: 1
+            description: >
+              prism-service consumes FCU_PRISM_VERIFICATION_REQUEST, creates the field task and
+              assigns it to the Agency mapped to the branch. A timeout (72h) escalates to the
+              FCU Manager.
+            actions:
+              - name: Consume Prism request
+                startingPoint: {repoHint: "fcu-service -> prism-service (Kafka)", reference: "PrismRequestConsumer"}
+                apiHint: {method: KAFKA, path: "topic: FCU_PRISM_VERIFICATION_REQUEST"}
+                provenance: {confidence: OBSERVED}
+integrationHops:
+  - from: fcu-service
+    to: prism-service
+    trigger: "FCU_PRISM_VERIFICATION_REQUEST published after LoanGuard (or directly for Prism-only)"
+    transport: Kafka
+    provenance: {confidence: OBSERVED}
+provenance: {source: "SIMULATED for PoC", verifiedAt: "2026-10-01", confidence: OBSERVED}

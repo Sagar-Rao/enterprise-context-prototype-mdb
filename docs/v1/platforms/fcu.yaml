@@ -1,0 +1,593 @@
+name: FCU
+aliases: [fcu, field-credit-unit, prism, field-verification, loanguard, lvs]
+valueChainPosition: >
+  Independent post-sanction platform. Triggered by CC after sanction; owns document
+  fraud screening (LoanGuard) and field/Prism verification. FCU completion is a
+  mandatory gate before OC can disburse on secured products.
+description: >
+  Field Credit Unit — FCU is the platform that owns document fraud screening via
+  LoanGuard and physical field verification via Prism (fcu-service + fcu-web).
+  It receives a Kafka event from Credit Central after sanction, runs documents
+  through LoanGuard (an external vendor), and publishes results back via reverseAPI
+  callback. For secured products a Prism field visit is also coordinated. An
+  independent sampling layer (fcu-sampler-service) picks completed cases for
+  quality re-checks. An ops dashboard (fcu-dashboard-service + fcu-dashboard-web)
+  gives managers visibility into case status, MIS, and document details across
+  all products. The platform has two source flows: CC-sourced leads and
+  SFDC-sourced leads, which differ in how the LoanGuard callback is routed.
+  For products configured as Prism-only (e.g. SCUBL, prism.only.products config),
+  LoanGuard is not invoked and only the Prism flow runs.
+
+services:
+  - name: fcu-service
+    repo: github.piramalfinance.com/fcu/fcu-service
+    role: >
+      Primary BE orchestrator — consumes CC Kafka event (SFDC_CREATE_FCU topic),
+      routes to LoanGuardProcessingService (CC/SFDC source) or
+      PrismOnlyProcessingService (Prism-only products), calls LoanGuard vendor,
+      receives reverseAPI callback, publishes Prism request to Kafka, schedules
+      Prism timeout job.
+    model_repo: github.piramalfinance.com/fcu/fcu-service-model
+    config_repo: github.piramalfinance.com/fcu/fcu-service-configs
+    language: Java
+
+  - name: fcu-web
+    repo: github.piramalfinance.com/fcu/fcu-web
+    role: >
+      Angular monorepo (apps/fcu-next) — FCU agent/manager web app. Field agents
+      view assigned tasks, submit verification findings and documents. Managers
+      review case status, handle queries, and approve/return cases.
+    language: TypeScript (Angular, NX monorepo — apps/fcu-next)
+
+  - name: fcu-sampler-service
+    repo: github.piramalfinance.com/fcu/fcu-sampler-service
+    role: >
+      Quality-check sampling service. Receives sampling initiation from CC
+      (CC_CREATE_FCU_SAMPLER event), assigns cases to samplers (round-robin or
+      manual), manages sampler submission, query-raise/resolve flow with SC, and
+      LEO (quality scoring) integration.
+    model_repo: github.piramalfinance.com/fcu/fcu-sampler-service-model
+    config_repo: github.piramalfinance.com/fcu/fcu-sampler-service-configs
+    language: Java
+
+  - name: fcu-dashboard-service
+    repo: github.piramalfinance.com/fcu/fcu-dashboard-service
+    role: >
+      Ops dashboard backend — serves FCU case details, MIS reports, document
+      downloads, agency/branch master APIs, application form save/view, and
+      sampler case entry views. Supports multi-product onboarding
+      (see ProductOnboardingGuide.md in repo).
+    model_repo: github.piramalfinance.com/fcu/fcu-dashboard-service-model
+    config_repo: github.piramalfinance.com/fcu/fcu-dashboard-service-configs
+    language: Java
+
+  - name: fcu-models
+    repo: github.piramalfinance.com/fcu/fcu-models
+    role: Shared DTOs/models across all FCU services (org-level JAR)
+    language: Java
+
+  # Archived — retained for historical reference only
+  - name: fcu-kafka-service (ARCHIVED 2025-07-14)
+    repo: github.piramalfinance.com/fcu/fcu-kafka-service-ARCHIVE-20250714
+    role: Former standalone Kafka integration layer; consolidated into fcu-service
+
+  - name: fcu-sampler-kafka-service (ARCHIVED 2025-07-14)
+    repo: github.piramalfinance.com/fcu/fcu-sampler-kafka-service-ARCHIVE-20250714
+    role: Former standalone sampler Kafka layer; consolidated into fcu-sampler-service
+
+
+subModules:
+
+  - name: FCU Core — LoanGuard Flow
+    aliases: [loanguard-flow, lg-flow, fcu-service-lg, reverse-api, reverseapi]
+    description: >
+      Standard flow for CC and SFDC sourced leads where LoanGuardApplicable=true.
+      CC publishes a Kafka event on SFDC_CREATE_FCU topic; fcu-service consumes,
+      de-duplicates by leadId, submits documents to LoanGuard vendor, then receives
+      results via POST /reverseAPI callback. CC-sourced leads have the result
+      written back to CC. SFDC-sourced leads go through SFDCService path (SFDC
+      composite request). A feature flag ENABLE_FCU_LOGUARD_SKIP_FLOW allows
+      eligible leads (SALARIED, OKYC, ACCOUNT_AGGREGATOR bank statements) to skip
+      LoanGuard and go directly to Prism.
+    provenance:
+      source: >
+        qa/fcu-service-automation: ReverseApi.yml, SfdcFlow.yml, KafkaConsumer.yml
+        (direct test read)
+      verifiedAt: "2026-09-24"
+      confidence: VERIFIED
+
+    journeys:
+      - name: CC Source — LoanGuard + reverseAPI
+        steps:
+          - order: 1
+            description: >
+              CC publishes SFDC_CREATE_FCU Kafka event with Source=CC.
+              Payload includes ProductName, ApplicationNo, LoanGuardApplicable=true,
+              Applicants (with LoanguardId), Documents (with LGDocId, ImageIndex,
+              SubCategory, Category, Type). fcu-service consumes and checks
+              applicant_details table for duplicate; skips if already exists.
+            actions:
+              - name: CC publishes FCU Kafka event
+                startingPoint:
+                  repoHint: credit-central -> fcu-service (Kafka)
+                  reference: "Consumer entry: fcu-service Kafka listener on SFDC_CREATE_FCU topic"
+                apiHint:
+                  method: KAFKA
+                  path: "topic: SFDC_CREATE_FCU"
+                  backendRoute: "FCUKafkaConsumer -> LoanGuardProcessingService"
+                provenance: {confidence: VERIFIED}
+
+          - order: 2
+            description: >
+              fcu-service evaluates LG skip eligibility via EligibilityRuleEngine
+              (if ENABLE_FCU_LOGUARD_SKIP_FLOW flag enabled). If all applicants are
+              SALARIED with OKYC and bank statements from ACCOUNT_AGGREGATOR, sets
+              LoanGuardApplicable=false and skips to Prism flow.
+            actions:
+              - name: Eligibility rule evaluation (LG skip)
+                startingPoint:
+                  repoHint: fcu-service internal
+                  reference: "EligibilityRuleEngine — feature flag: ENABLE_FCU_LOGUARD_SKIP_FLOW"
+                apiHint:
+                  method: POST
+                  path: "(internal — no external call)"
+                provenance: {confidence: VERIFIED}
+
+          - order: 3
+            description: >
+              If LG applicable, fcu-service calls LoanGuard vendor with applicant
+              documents. LoanGuard asynchronously completes screening and calls back
+              via POST /reverseAPI with FCU_Status, Case_Severity, vendor_pdf,
+              and per-document Trigger data (Document_Status: Screened/Hold,
+              Triggers_against_each_LGDocId, Trigger_Severity: LOW/MEDIUM/HIGH).
+            page: "fcu-service — reverseAPI endpoint"
+            actions:
+              - name: LoanGuard callback — reverseAPI
+                startingPoint:
+                  repoHint: LoanGuard (external) -> fcu-service
+                  reference: "POST /reverseAPI"
+                apiHint:
+                  method: POST
+                  path: "/reverseAPI"
+                provenance: {confidence: VERIFIED}
+                notes: >
+                  Response body on success: {message: "Record Updated Successfully", status: "SUCCESS"}.
+                  Non-existent lead returns 500. Duplicate calls for same lead return 200 (idempotent).
+                  FCU_Status values: PASS | FAIL | PARTIAL.
+                  Case_Severity values: LOW | MEDIUM | HIGH.
+                  Document_Status values: Screened | Hold.
+                  Trigger examples: FAKE_DOCUMENT, TAMPERED_DOCUMENT, FORGED_DOCUMENT,
+                  DISCREPANCY_FOUND, MISMATCH_IN_DETAILS.
+                  vendor_pdf is a base64-encoded PDF included in payload.
+
+          - order: 4
+            description: >
+              After reverseAPI is processed, fcu-service publishes Prism request
+              to Kafka and schedules a Prism timeout job.
+            actions:
+              - name: Publish Prism Kafka event + schedule timeout
+                startingPoint:
+                  repoHint: fcu-service -> Prism (Kafka)
+                  reference: "PrismOnlyProcessingService / LoanGuardProcessingService (post-LG path)"
+                apiHint:
+                  method: KAFKA
+                  path: "topic: (Prism request topic — name not verified from test data)"
+                provenance: {confidence: OBSERVED}
+
+      - name: SFDC Source — LoanGuard + SFDCService path
+        steps:
+          - order: 1
+            description: >
+              Same Kafka trigger as CC source but with Source=SFDC.
+              Routes through SFDCService instead of CC path for the reverseAPI callback.
+              Note: SFDC reverseAPI callback has known issues in current test environment
+              (test cases for reverseAPI step are commented out in SfdcFlow.yml).
+            actions:
+              - name: SFDC source FCU Kafka event
+                startingPoint:
+                  repoHint: SFDC -> fcu-service (Kafka)
+                  reference: "FCUKafkaConsumer — Source=SFDC routes to SFDCService"
+                apiHint:
+                  method: KAFKA
+                  path: "topic: SFDC_CREATE_FCU"
+                provenance: {confidence: VERIFIED}
+                notes: >
+                  reverseAPI callback for SFDC source known to have issues (commented out
+                  in qa/fcu-service-automation/SfdcFlow.yml — "Reverse Api is not working
+                  as SFDC is not sending").
+
+
+  - name: FCU Core — Prism-Only Flow
+    aliases: [prism-only, prism-only-flow, scubl-flow, no-loanguard]
+    description: >
+      For products configured in prism.only.products (e.g. SCUBL), LoanGuard is
+      not invoked. fcu-service routes directly to PrismOnlyProcessingService,
+      sets LoanGuardApplicable=false, publishes Prism Kafka request, and schedules
+      timeout job. Supports both CC and SFDC source.
+    provenance:
+      source: "qa/fcu-service-automation: PrismOnlyFlow.yml (direct test read)"
+      verifiedAt: "2026-09-24"
+      confidence: VERIFIED
+
+    journeys:
+      - name: Prism-Only Product Flow (e.g. SCUBL)
+        steps:
+          - order: 1
+            description: >
+              CC publishes SFDC_CREATE_FCU with ProductName=SCUBL (or other
+              prism.only.products entry), LoanGuardApplicable=false.
+              FCUKafkaConsumer detects product is Prism-only and routes to
+              PrismOnlyProcessingService — LoanGuard is NOT invoked.
+              No reverseAPI callback expected.
+            actions:
+              - name: CC event → PrismOnlyProcessingService
+                startingPoint:
+                  repoHint: fcu-service Kafka consumer
+                  reference: "FCUKafkaConsumer -> PrismOnlyProcessingService (prism.only.products config)"
+                apiHint:
+                  method: KAFKA
+                  path: "topic: SFDC_CREATE_FCU (ProductName: SCUBL)"
+                provenance: {confidence: VERIFIED}
+                notes: >
+                  Config key: prism.only.products=SCUBL (comma-separated list).
+                  Multiple document types supported per applicant in same event.
+
+
+  - name: FCU Sampler
+    aliases: [fcu-sampler, sampler, lvs-sampler, quality-check, sampling]
+    description: >
+      Quality-check sampling layer. CC initiates sampling by calling
+      CC_CREATE_FCU_SAMPLER API on fcu-sampler-service. Manager or system assigns
+      a sampler (round-robin via SelectSamplerRoundRobin or manual via AssignSampler).
+      Sampler reviews case, can raise queries to SC (QueryRaisedToSalesCentral) and
+      resolve them (QueryResolvedFromSalesCentral). Sampler submits case via
+      POST /api/v1/fcu-sampler/submitCase/{leadId}/{samplerCode}. LEO (quality
+      scoring engine) result available via GetLeoResult.
+    provenance:
+      source: >
+        qa/fcu-sampler-service-automation: AssignSampler.yml, SubmitCase.yml,
+        GetAllFcuSamplerCaseEntry.yml, GetFcuSamplerCaseEntry.yml,
+        QueryRaisedToSalesCentral.yml, QueryResolvedFromSalesCentral.yml,
+        SelectSamplerRoundRobin.yml, ReassignSampler.yml, GetLeoResult.yml,
+        SubmitCaseWithAppForm.yml (direct test read)
+      verifiedAt: "2026-09-24"
+      confidence: VERIFIED
+
+    journeys:
+      - name: Sampler Assignment & Submission
+        steps:
+          - order: 1
+            description: >
+              CC initiates sampling — calls CC_CREATE_FCU_SAMPLER with leadId,
+              samplingType (NEW / REINITIATED), productId (e.g. PLSA).
+              fcu-sampler-service creates a sampler case entry. Response includes
+              requestId and success message.
+            actions:
+              - name: CC initiates FCU sampling
+                startingPoint:
+                  repoHint: credit-central -> fcu-sampler-service
+                  reference: "CC_CREATE_FCU_SAMPLER event → POST /api/v1/fcu-sampler/leads (inferred)"
+                apiHint:
+                  method: POST
+                  path: "/api/v1/fcu-sampler/leads (inferred from event type CC_CREATE_FCU_SAMPLER)"
+                provenance: {confidence: OBSERVED}
+
+          - order: 2
+            description: >
+              System selects sampler via round-robin (SelectSamplerRoundRobin) or
+              manager manually assigns via POST /api/v1/fcu-sampler/leads/{leadId}/assign-sampler.
+              Sampler must be mapped to the product; invalid sampler returns 404
+              "The product is not mapped for the sampler".
+            actions:
+              - name: Assign sampler
+                startingPoint:
+                  repoHint: fcu-dashboard-web or fcu-web -> fcu-sampler-service
+                  reference: "ASSIGN_SAMPLER event"
+                apiHint:
+                  method: POST
+                  path: "/api/v1/fcu-sampler/leads/{leadId}/assign-sampler"
+                provenance: {confidence: VERIFIED}
+
+          - order: 3
+            description: >
+              Sampler can raise a query to SC (QueryRaisedToSalesCentral) and
+              SC resolves it (QueryResolvedFromSalesCentral). Sampler can also
+              be reassigned (ReassignSampler).
+            actions:
+              - name: Raise query to SC
+                apiHint:
+                  method: POST
+                  path: "/api/v1/fcu-sampler/leads/{leadId}/query (inferred)"
+                provenance: {confidence: OBSERVED}
+
+          - order: 4
+            description: >
+              Sampler submits final decision via
+              POST /api/v1/fcu-sampler/submitCase/{leadId}/{samplerCode}.
+              Invalid leadId or unassigned sampler returns 404. Unauthorized
+              sampler code returns 401.
+            actions:
+              - name: Submit sampler case
+                startingPoint:
+                  repoHint: fcu-web -> fcu-sampler-service
+                  reference: "SUBMIT_CASE_EVENT"
+                apiHint:
+                  method: POST
+                  path: "/api/v1/fcu-sampler/submitCase/{leadId}/{samplerCode}"
+                provenance: {confidence: VERIFIED}
+                notes: >
+                  Error responses: 404 "No case entry found for the leadId: X and samplerCode",
+                  401 "unauthorized access" when samplerCode is not a valid email.
+                  Products seen in tests: PLSA, LADSSA, SCUCL, SCUBL.
+
+
+  - name: FCU Dashboard
+    aliases: [fcu-dashboard, dashboard, ops-dashboard, mis, fcu-mis]
+    description: >
+      Ops dashboard for managers. Provides case search/filter, FCU case details,
+      application form save/view, document download, MIS report, agency/branch
+      master management, and sampler case entry views.
+      API base path: /api/v1/fcu-dashboard/
+    provenance:
+      source: >
+        qa/fcu-dashboard-service-automation: SaveApplicationForm.yml,
+        GetFcuCaseDetails.yml, GetFcuDashboardCaseDetails.yml,
+        GetFcuDocumentsDetails.yml, GetFcuMis.yml, GetFcuMisDownload.yml,
+        Search.yml, SearchFcuDashboardCaseDetails.yml,
+        AllAgenciesByBranchCode.yml, GetAllAgencies.yml,
+        BulkUploadUserMaster.yml, CreateCaseAction.yml, DeleteCase.yml,
+        SubmitCaseCaseController.yml, SaveVerificationStatus.yml,
+        GenerateApplicationForm.yml, UpdateFcuDashboard.yml,
+        UpdateFcuCaseEntry.yml, UpdateFcuSamplerCaseEntry.yml,
+        downloadFCUReport.yml, GetFcuMis.yml (direct test read)
+      verifiedAt: "2026-09-24"
+      confidence: VERIFIED
+
+    journeys:
+      - name: Application Form Save & View
+        steps:
+          - order: 1
+            description: >
+              Manager saves application form for a lead. Payload includes applicant
+              details (name, DOB, PAN, Aadhaar, employment, address, dedupe details),
+              loan details, reference details. scrutinyType must be "Screened" or
+              "QUERY_RESOLVED" for success; "Queried" returns 500.
+            actions:
+              - name: Save application form
+                startingPoint:
+                  repoHint: fcu-dashboard-web -> fcu-dashboard-service
+                  reference: "SAVE_APPLICATOIN_FORM_EVENT"
+                apiHint:
+                  method: POST
+                  path: "/api/v1/fcu-dashboard/lead/{leadId}/application-form"
+                provenance: {confidence: VERIFIED}
+                notes: >
+                  Success response: {status: "App Form Saved SuccessFully"}.
+                  scrutinyType=Queried → 500. Invalid chars in leadId/name → 500.
+                  Products verified in tests: SCUBL.
+
+      - name: Case Details & Document Views
+        steps:
+          - order: 1
+            description: >
+              Manager fetches FCU case details, dashboard case details, document
+              details, and verification status for a lead. Multiple filter params
+              supported (product, status, date range, branch).
+            actions:
+              - name: Get FCU case details
+                apiHint: {method: GET, path: "/api/v1/fcu-dashboard/lead/{leadId}/fcu-case-details (inferred)"}
+                provenance: {confidence: OBSERVED}
+              - name: Get FCU dashboard case details
+                apiHint: {method: GET, path: "/api/v1/fcu-dashboard/cases (inferred — see GetFcuDashboardCaseDetails.yml)"}
+                provenance: {confidence: OBSERVED}
+              - name: Get FCU document details
+                apiHint: {method: GET, path: "/api/v1/fcu-dashboard/lead/{leadId}/documents (inferred)"}
+                provenance: {confidence: OBSERVED}
+
+      - name: MIS Report
+        steps:
+          - order: 1
+            description: >
+              Manager requests MIS report (GetFcuMis) and downloads it
+              (GetFcuMisDownload). SendMis sends MIS via email.
+            actions:
+              - name: Get MIS
+                apiHint: {method: GET, path: "/api/v1/fcu-dashboard/mis (inferred)"}
+                provenance: {confidence: OBSERVED}
+              - name: Download MIS
+                apiHint: {method: GET, path: "/api/v1/fcu-dashboard/mis/download (inferred)"}
+                provenance: {confidence: OBSERVED}
+
+      - name: Agency / Branch Master Management
+        steps:
+          - order: 1
+            description: >
+              Dashboard manages agency master data (GetAllAgencies,
+              AllAgenciesByBranchCode, FetchAgenciesByBranchCodeAndType,
+              FetchAgenciesByType, GetAdditionalDocumentsOfAgency).
+              Branch CRUD: GetBranches, UpdateDeleteBranchDetails.
+              User master: BulkUploadUserMaster, UploadExecutiveMapping.
+            actions:
+              - name: Get all agencies
+                apiHint: {method: GET, path: "/api/v1/fcu-dashboard/agencies (inferred)"}
+                provenance: {confidence: OBSERVED}
+              - name: Bulk upload user master
+                apiHint: {method: POST, path: "/api/v1/fcu-dashboard/users/bulk-upload (inferred)"}
+                provenance: {confidence: OBSERVED}
+
+      - name: Case Lifecycle Actions
+        steps:
+          - order: 1
+            description: >
+              Manager actions on a case: CreateCaseAction, SubmitCase
+              (via CaseController), DeleteCase, ReInitiateCase, ReturnCaseAfterApproved,
+              UpdateFcuDashboard, UpdateFcuCaseEntry, SaveVerificationStatus.
+              PublishLeadAssignment / RepublishLatestEventForLeads for event replay.
+              History tracked via GetHistoryByLeadId / updateHistory.
+            actions:
+              - name: Submit case (dashboard)
+                apiHint: {method: POST, path: "/api/v1/fcu-dashboard/lead/{leadId}/submit (inferred — see SubmitCaseCaseController.yml)"}
+                provenance: {confidence: OBSERVED}
+              - name: Re-initiate case
+                apiHint: {method: POST, path: "/api/v1/fcu-dashboard/lead/{leadId}/reinitiate (inferred)"}
+                provenance: {confidence: OBSERVED}
+              - name: Delete case
+                apiHint: {method: DELETE, path: "/api/v1/fcu-dashboard/lead/{leadId} (inferred)"}
+                provenance: {confidence: OBSERVED}
+
+
+fcuStates:
+  # fcu-service case states (inferred from test flow + reverseAPI outcomes)
+  - name: INITIATED
+    when: "SFDC_CREATE_FCU Kafka event consumed; record created in applicant_details"
+  - name: LG_IN_PROGRESS
+    when: "Documents submitted to LoanGuard; awaiting reverseAPI callback"
+  - name: LG_COMPLETED
+    when: "reverseAPI callback received; FCU_Status set (PASS/FAIL/PARTIAL)"
+  - name: PRISM_IN_PROGRESS
+    when: "Prism Kafka event published; Prism timeout job scheduled"
+  - name: PRISM_COMPLETED
+    when: "Prism field verification done; FCU case fully complete"
+  - name: DUPLICATE_SKIPPED
+    when: "Kafka event received for a leadId already in applicant_details — no-op"
+
+  # fcu-sampler-service case states
+  - name: SAMPLER_PENDING
+    when: "CC_CREATE_FCU_SAMPLER received; case entry created; awaiting sampler assignment"
+  - name: SAMPLER_ASSIGNED
+    when: "Sampler assigned (manual or round-robin)"
+  - name: SAMPLER_QUERIED
+    when: "Query raised to SC by sampler"
+  - name: SAMPLER_QUERY_RESOLVED
+    when: "SC resolves the query; sampler can proceed"
+  - name: SAMPLER_SUBMITTED
+    when: "Sampler submits final decision via submitCase API"
+
+
+integrationHops:
+  - from: credit-central
+    to: fcu-service
+    trigger: "Post-sanction: CC publishes SFDC_CREATE_FCU event with lead + document payload"
+    transport: Kafka
+    provenance:
+      source: "qa/fcu-service-automation: ReverseApi.yml, KafkaConsumer.yml, PrismOnlyFlow.yml"
+      verifiedAt: "2026-09-24"
+      confidence: VERIFIED
+    notes: >
+      Event payload key fields: ProductName, ApplicationNo, Action=CREATE,
+      Source (CC | SFDC), LoanGuardApplicable (bool), CustomData {verificationId, loanId},
+      Applicants[] {LoanguardId, ApplicantTypeCode, ApplicantFirstName, ApplicantLastName,
+      ApplicantCustomerId}, Documents[] {ImageIndex, LGDocId, SubCategory, Category,
+      Type, DocumentName, ApplicantCustomerId}.
+
+  - from: fcu-service
+    to: LoanGuard (external vendor)
+    trigger: "LoanGuardApplicable=true — fcu-service submits documents for fraud screening"
+    transport: Sync API (vendor call)
+    provenance: {confidence: OBSERVED}
+    notes: "Transport type to vendor not confirmed from test data; assumed Sync API"
+
+  - from: LoanGuard (external vendor)
+    to: fcu-service
+    trigger: "LG completes screening — calls POST /reverseAPI on fcu-service"
+    transport: Sync API (inbound callback)
+    provenance:
+      source: "qa/fcu-service-automation: ReverseApi.yml (direct test read)"
+      verifiedAt: "2026-09-24"
+      confidence: VERIFIED
+    notes: >
+      Callback path: POST /reverseAPI.
+      Key fields: AppNo, FCU_Status_against_the_application, Case_Severity, vendor_pdf,
+      CustomData {SourceApplicationNo, webtopNo, loanId, verificationId},
+      Applicant[] {applicant_LoanguardId, docs[] {docid, Document_Status,
+      Triggers_against_each_LGDocId, Trigger_Severity}}.
+      CC-source path → CC service result write.
+      SFDC-source path → SFDCService composite request (currently known issue).
+
+  - from: fcu-service
+    to: Prism (field verification system)
+    trigger: "After LG completes (or Prism-only product) — publishes Prism request to Kafka"
+    transport: Kafka
+    provenance: {confidence: OBSERVED}
+    notes: "Prism topic name not extracted from test data; timeout job also scheduled"
+
+  - from: credit-central
+    to: fcu-sampler-service
+    trigger: "CC initiates quality sampling via CC_CREATE_FCU_SAMPLER"
+    transport: Sync API (inferred) or Kafka
+    provenance:
+      source: "qa/fcu-sampler-service-automation: AssignSampler.yml (CC_CREATE_FCU_SAMPLER event)"
+      verifiedAt: "2026-09-24"
+      confidence: OBSERVED
+
+  - from: fcu-sampler-service
+    to: sales-central
+    trigger: "Sampler raises query; SC resolves it"
+    transport: Sync API (inferred)
+    provenance:
+      source: "qa/fcu-sampler-service-automation: QueryRaisedToSalesCentral.yml, QueryResolvedFromSalesCentral.yml"
+      verifiedAt: "2026-09-24"
+      confidence: OBSERVED
+
+  - from: fcu-dashboard-web
+    to: fcu-dashboard-service
+    trigger: "All manager dashboard actions (case views, MIS, app form, agency mgmt)"
+    transport: Sync API
+    provenance: {confidence: VERIFIED}
+    notes: "API base path confirmed: /api/v1/fcu-dashboard/ (from SaveApplicationForm.yml error details)"
+
+  - from: fcu-sampler-service
+    to: LEO (quality scoring)
+    trigger: "Sampler submits case; LEO result fetched via GetLeoResult"
+    transport: Sync API (inferred)
+    provenance:
+      source: "qa/fcu-sampler-service-automation: GetLeoResult.yml"
+      verifiedAt: "2026-09-24"
+      confidence: OBSERVED
+
+
+products:
+  - id: PLSA
+    lgApplicable: true
+    prismOnly: false
+    notes: "Standard flow — LG + Prism. Most test cases use PLSA."
+  - id: SCUBL
+    lgApplicable: false
+    prismOnly: true
+    notes: "Prism-only product (prism.only.products config). LoanGuard not invoked."
+  - id: LADSSA
+    lgApplicable: true
+    prismOnly: false
+    notes: "Seen in sampler submit tests"
+  - id: SCUCL
+    lgApplicable: true
+    prismOnly: false
+    notes: "Seen in sampler submit tests"
+
+
+qaRepos:
+  - repo: github.piramalfinance.com/qa/fcu-service-automation
+    covers: fcu-service — KafkaConsumer, reverseAPI, SfdcFlow, PrismOnlyFlow
+  - repo: github.piramalfinance.com/qa/fcu-sampler-service-automation
+    covers: fcu-sampler-service — AssignSampler, SubmitCase, QueryRaise/Resolve, LEO
+  - repo: github.piramalfinance.com/qa/fcu-dashboard-service-automation
+    covers: fcu-dashboard-service — all dashboard APIs
+  - repo: github.piramalfinance.com/qa/fcu_be
+    covers: FCU E2E backend suite (FcuE2e.xml, PublishLeadIntoFCU.xml, LoanguardE2e.xml)
+  - repo: github.piramalfinance.com/qa/fcu-web-automation
+    covers: fcu-web — UI automation (Angular app)
+
+
+provenance:
+  source: >
+    qa/fcu-service-automation testdata (ReverseApi.yml, KafkaConsumer.yml,
+    PrismOnlyFlow.yml, SfdcFlow.yml — direct read);
+    qa/fcu-sampler-service-automation testdata (AssignSampler.yml, SubmitCase.yml,
+    GetAllFcuSamplerCaseEntry.yml, QueryRaisedToSalesCentral.yml,
+    QueryResolvedFromSalesCentral.yml, SelectSamplerRoundRobin.yml,
+    GetLeoResult.yml — direct read);
+    qa/fcu-dashboard-service-automation testdata (SaveApplicationForm.yml,
+    GetFcuDashboardCaseDetails.yml — direct read);
+    fcu GitHub org repo enumeration
+  verifiedAt: "2026-09-24"
+  confidence: VERIFIED

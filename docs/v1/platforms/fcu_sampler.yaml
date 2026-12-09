@@ -1,0 +1,324 @@
+module:
+  name: FCU Sampler
+  aliases: [fcu sampler, sampler, scrutiny, lvs sampler, fcu scrutiny stage, sampling stage]
+  platform: [FCU]
+  description: >
+    The Sampler is the first human role in the FCU workflow, operating at the
+    Scrutiny Stage inside LVS (fcu-web). After CC initiates FCU, the case lands
+    in a Sampler tray. The Sampler eyeballs each document assigned for FCU
+    scrutiny and tags it as Screened, Sampled, or Query. The overall case-level
+    scrutiny type is derived from document-level tags and drives where the case
+    flows next: directly to CC (Screened), to an Agency (Sampled), or back to SC
+    (Queried). Sampler also sees Leo triggers, AI Sampling recommendations, and
+    has access to document download. All actions with comments are captured in
+    history for audit.
+  provenance:
+    source: >
+      MOM: FCU Function Workflow – SC-CC-LVS (Kishore Jamsutkar, 29-05-2026 +
+      30-05-2026 follow-up email); context-store/platforms/fcu.yaml;
+      qa/fcu-sampler-service-automation testdata (AssignSampler.yml,
+      SubmitCase.yml, QueryRaisedToSalesCentral.yml,
+      QueryResolvedFromSalesCentral.yml, SelectSamplerRoundRobin.yml,
+      SubmitCaseWithAppForm.yml direct reads)
+    verifiedAt: "2026-09-24"
+    confidence: OBSERVED
+
+
+subModules:
+
+  - name: Case Allocation to Sampler
+    aliases: [allocation, sampler allocation, tray assignment, branch mapping, common queue]
+    parentModule: FCU Sampler
+    platform: [FCU]
+    provenance:
+      source: "MOM FCU Function Workflow 29-05-2026; qa/fcu-sampler-service-automation: AssignSampler.yml, SelectSamplerRoundRobin.yml"
+      verifiedAt: "2026-09-24"
+      confidence: OBSERVED
+    journeys:
+      - name: Branch-mapped allocation (Mortgages, SCUBL, MSME)
+        steps:
+          - order: 1
+            description: >
+              For secured and MSME products (Mortgages, SCUBL, MSME), each branch
+              has designated FCU Samplers and Agencies mapped in LVS. On FCU
+              initiation from CC, the case is automatically assigned to the Sampler
+              mapped to that branch and appears in their tray.
+            actions:
+              - name: Auto-assign to branch-mapped sampler
+                startingPoint:
+                  repoHint: fcu-sampler-service (internal assignment logic)
+                  reference: "CC_CREATE_FCU_SAMPLER → branch-based auto-assignment"
+                apiHint:
+                  method: POST
+                  path: "/api/v1/fcu-sampler/leads/{leadId}/assign-sampler"
+                provenance: {confidence: OBSERVED}
+
+      - name: Common queue allocation (PL, UCL)
+        steps:
+          - order: 1
+            description: >
+              PL and UCL follow a centralised model — no branch mapping. Cases land
+              in a common queue. Any authorised Sampler can pick a case on FIFO
+              basis. Once picked, the case moves to that Sampler's tray.
+            actions:
+              - name: Sampler picks case from common queue
+                startingPoint:
+                  repoHint: fcu-web -> fcu-sampler-service
+                  reference: "ASSIGN_SAMPLER event; SelectSamplerRoundRobin also available"
+                apiHint:
+                  method: POST
+                  path: "/api/v1/fcu-sampler/leads/{leadId}/assign-sampler"
+                provenance: {confidence: VERIFIED}
+                notes: >
+                  Sampler must be product-mapped; assigning an unmapped sampler returns
+                  404 "The product is not mapped for the sampler {samplerCode}".
+                  Round-robin auto-selection also available via SelectSamplerRoundRobin.
+
+    conditions:
+      - name: Reassignment
+        description: >
+          FCU Manager can manually re-initiate (reassign) a case back to a
+          Sampler with remarks — applicable only for FCU completed records.
+          See fcu_Manager.yaml for manager-side detail.
+
+
+  - name: Document Scrutiny & Tagging
+    aliases: [scrutiny, document tagging, eyeballing, screen sample query, document level tagging]
+    parentModule: FCU Sampler
+    platform: [FCU]
+    provenance:
+      source: "MOM FCU Function Workflow 29-05-2026 & 30-05-2026"
+      verifiedAt: "2026-09-24"
+      confidence: OBSERVED
+    journeys:
+      - name: Sampler scrutinises documents
+        steps:
+          - order: 1
+            description: >
+              Sampler clicks "Start now" on a case in their tray. A separate window
+              opens showing all documents assigned for FCU scrutiny for that case.
+              Sampler must tag EVERY document before submission is allowed.
+            page: "fcu-web (LVS) — scrutiny screen"
+            actions:
+              - name: Open case for scrutiny
+                startingPoint:
+                  repoHint: fcu-web -> fcu-sampler-service
+                  reference: "GET case details / document list for sampler"
+                provenance: {confidence: OBSERVED}
+
+          - order: 2
+            description: >
+              For each document, Sampler selects one of three tags:
+              - Screened: document passes, no field verification needed.
+              - Sampled: document requires physical/field verification by an Agency.
+                Additional fields mandatory: Type of Sampling (Trigger/Mandatory/Refer),
+                Count (1–10), Document Name (dropdown), Sampler Remarks (free text,
+                mandatory), Agency Name (dropdown — which agency receives this doc).
+              - Query: document has a query that SC must resolve before scrutiny
+                can continue.
+              Sampling assignment is done only for the agency selected at document
+              level (not case-level bulk assignment).
+            actions:
+              - name: Tag document as Screened
+                provenance: {confidence: OBSERVED}
+              - name: Tag document as Sampled (with mandatory fields)
+                notes: >
+                  samplingType: Trigger | Mandatory | Refer.
+                  Count: 1–10.
+                  Document Name: selected from dropdown.
+                  Sampler Remarks: mandatory free text.
+                  Agency Name: dropdown selection (determines which agency tray the doc goes to).
+                provenance: {confidence: OBSERVED}
+              - name: Tag document as Query
+                provenance: {confidence: OBSERVED}
+
+          - order: 3
+            description: >
+              Sampler also sees Leo triggers and AI Sampling recommendations at
+              document/case level. These are read-only inputs to aid scrutiny decisions.
+              Leo result available via GetLeoResult API on fcu-sampler-service.
+            actions:
+              - name: View Leo triggers & AI recommendations
+                apiHint:
+                  method: GET
+                  path: "/api/v1/fcu-sampler/leads/{leadId}/leo-result (inferred)"
+                provenance: {confidence: OBSERVED}
+
+          - order: 4
+            description: >
+              Sampler can download documents for offline review. Document download
+              is an existing feature that must remain available.
+            actions:
+              - name: Download document
+                apiHint:
+                  method: GET
+                  path: "/api/v1/fcu-sampler/leads/{leadId}/documents (inferred)"
+                provenance: {confidence: OBSERVED}
+
+    conditions:
+      - name: Submission gate — all documents must be tagged
+        description: >
+          System blocks submission until every document in the FCU record has been
+          tagged (Screened, Sampled, or Query). Partial tagging is not allowed.
+      - name: Query block — cannot submit until query resolved
+        description: >
+          If any document is tagged Query, the case moves to SC. Sampler CANNOT
+          complete scrutiny until SC resolves the query and resubmits. The case
+          sits in the "Pending Query" tray in LVS until then.
+      - name: Screened-only corrections bypass agency
+        description: >
+          When Sampler submits corrections only (no new document sampled, all
+          documents Screened), the case falls directly into FCU Manager's tray
+          without going to Agency.
+      - name: FCU re-initiation scope
+        description: >
+          FCU Re-Initiation is triggered only when a new FCU-relevant document is
+          uploaded (new app form version OR new document upload of FCU importance).
+          Documents not relevant to FCU do not trigger re-initiation.
+          Auto re-initiation happens only for applicable new documents.
+          Manual re-initiation can be done by Credit Manager (soft sanction, PL only)
+          or FCU Manager (completed records).
+
+
+  - name: Case Submission (Scrutiny Outcome)
+    aliases: [submit case, scrutiny submission, overall scrutiny type, case outcome]
+    parentModule: FCU Sampler
+    platform: [FCU]
+    provenance:
+      source: >
+        MOM FCU Function Workflow 29-05-2026 & 30-05-2026;
+        qa/fcu-sampler-service-automation: SubmitCase.yml, SubmitCaseWithAppForm.yml
+      verifiedAt: "2026-09-24"
+      confidence: OBSERVED
+    journeys:
+      - name: Screened outcome
+        steps:
+          - order: 1
+            description: >
+              All documents tagged Screened (or NA) → Overall Scrutiny Type =
+              Screened. On submission, FCU status flows directly to CC. FCU is
+              complete — no agency or manager review needed.
+            actions:
+              - name: Submit screened case
+                apiHint:
+                  method: POST
+                  path: "/api/v1/fcu-sampler/submitCase/{leadId}/{samplerCode}"
+                provenance: {confidence: VERIFIED}
+                notes: >
+                  Error cases: 404 if leadId+samplerCode not found;
+                  401 if samplerCode is not a valid email format.
+
+      - name: Sampled outcome
+        steps:
+          - order: 1
+            description: >
+              At least one document tagged Sampled → Overall Scrutiny Type =
+              Sampled. Case moves to the respective Agency tray (per document-level
+              agency selection). Sampled status flows to CC. FCU is complete only
+              after agency submits report AND FCU Manager reviews.
+            actions:
+              - name: Submit sampled case
+                apiHint:
+                  method: POST
+                  path: "/api/v1/fcu-sampler/submitCase/{leadId}/{samplerCode}"
+                provenance: {confidence: VERIFIED}
+
+      - name: Query outcome
+        steps:
+          - order: 1
+            description: >
+              At least one document tagged Query → Overall Scrutiny Type = Queried.
+              Case flows to SC User for query resolution. Case is visible in
+              "Query" tab in LVS. FCU Query visible to SC User who resolves and
+              resubmits. Query-resolved cases appear in "Query Resolved" tray for
+              Sampler to continue scrutiny.
+            actions:
+              - name: Submit queried case (triggers SC query flow)
+                apiHint:
+                  method: POST
+                  path: "/api/v1/fcu-sampler/leads/{leadId}/query (inferred from QueryRaisedToSalesCentral event)"
+                provenance: {confidence: OBSERVED}
+              - name: SC resolves query (QueryResolvedFromSalesCentral)
+                apiHint:
+                  method: POST
+                  path: "/api/v1/fcu-sampler/leads/{leadId}/query-resolved (inferred)"
+                provenance: {confidence: OBSERVED}
+
+
+  - name: Application Form Version
+    aliases: [app form version, application form version, app form generation]
+    parentModule: FCU Sampler
+    platform: [FCU]
+    provenance:
+      source: >
+        MOM FCU Function Workflow 30-05-2026;
+        qa/fcu-dashboard-service-automation: SaveApplicationForm.yml,
+        GenerateApplicationForm.yml, GenerateAndSaveApplicationForm.yml,
+        ViewApplicationForm.yml
+      verifiedAt: "2026-09-24"
+      confidence: OBSERVED
+    notes: >
+      Application form version is generated ONLY when there is a change in
+      demographic details or case-level details. If no changes exist, a new
+      app form version must NOT be generated. FCU re-initiation via new app
+      form version only applies when input data shown in app form actually changes.
+      API path confirmed: POST /api/v1/fcu-dashboard/lead/{leadId}/application-form
+      (from fcu-dashboard-service). scrutinyType must be "Screened" or
+      "QUERY_RESOLVED" for save to succeed; "Queried" returns 500.
+
+
+visibilityRules:
+  sampler:
+    canSee:
+      - Case details (PII: applicant name, DOB, PAN, Aadhaar, employment, address)
+      - All documents assigned for FCU scrutiny
+      - Leo triggers (all triggers from LEO quality scoring engine)
+      - AI Sampling recommendations
+      - Dedupe details
+      - LVS case information
+    cannotSee: []
+    canDo:
+      - Tag documents (Screened / Sampled / Query)
+      - Download documents
+      - Submit case (all outcomes)
+      - Raise query to SC
+      - Continue scrutiny after query resolution
+      - Sample existing screened records or make corrections per FCU Manager remarks
+
+
+integrationHops:
+  - from: credit-central
+    to: fcu-sampler-service
+    trigger: "CC initiates FCU sampling (CC_CREATE_FCU_SAMPLER)"
+    transport: Sync API or Kafka (not confirmed from test data)
+    provenance: {confidence: OBSERVED}
+
+  - from: fcu-web (Sampler)
+    to: fcu-sampler-service
+    trigger: "All sampler actions: assign, tag, submit, query raise"
+    transport: Sync API
+    provenance: {confidence: VERIFIED}
+
+  - from: fcu-sampler-service
+    to: sales-central
+    trigger: "Query raised by Sampler → SC user notified to resolve"
+    transport: Sync API (inferred)
+    provenance: {confidence: OBSERVED}
+
+  - from: sales-central
+    to: fcu-sampler-service
+    trigger: "SC resolves query → QueryResolvedFromSalesCentral → case moves to Query Resolved tray"
+    transport: Sync API (inferred)
+    provenance: {confidence: OBSERVED}
+
+  - from: fcu-sampler-service
+    to: credit-central
+    trigger: "Sampler submits case — scrutiny outcome (Screened/Sampled/Queried) flows back to CC"
+    transport: Sync API or Kafka (not confirmed)
+    provenance: {confidence: OBSERVED}
+
+  - from: fcu-sampler-service
+    to: fcu-agency (via fcu-service / dashboard)
+    trigger: "Sampled case → sampled documents appear in respective Agency tray"
+    transport: UNKNOWN
+    provenance: {confidence: OBSERVED}
